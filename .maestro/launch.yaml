@@ -1,0 +1,16 @@
+appId: com.soggydog.app
+---
+- launchApp
+- extendedWaitUntil: { visible: "ROOM 1", timeout: 90000 }
+- takeScreenshot: 1-room
+- repeat:
+    times: 5
+    commands:
+      - swipe: { start: "25%, 50%", end: "75%, 50%", duration: 150 }
+      - swipe: { start: "75%, 50%", end: "25%, 50%", duration: 150 }
+- takeScreenshot: 2-shake
+- extendedWaitUntil: { visible: "(?s).*(TRY AGAIN|NEXT ROOM).*", timeout: 90000 }
+- takeScreenshot: 3-result
+- tapOn: "(?s).*(TRY AGAIN|NEXT ROOM).*"
+- extendedWaitUntil: { notVisible: "(?s).*(TRY AGAIN|NEXT ROOM).*", timeout: 30000 }
+- takeScreenshot: 4-next

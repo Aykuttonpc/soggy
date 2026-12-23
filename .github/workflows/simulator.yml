@@ -1,0 +1,78 @@
+name: Simulator check
+on:
+  workflow_dispatch:
+    inputs:
+      # GitHub sometimes has no free Mac of one kind while another is idle.
+      mac:
+        type: choice
+        options: [xcode-27, macos-26, macos-26-intel, macos-15]
+        default: xcode-27
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.23.2, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: node --test 'src/**/*.test.ts'
+  simulator:
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 150
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.23.2, cache: npm }
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: built
+          key: app-${{ runner.arch }}-${{ hashFiles('src/**', 'assets/**', 'App.tsx', 'index.ts', 'app.json', 'metro.config.js', 'package-lock.json', '.github/workflows/simulator.yml') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npm ci
+      # Release candidates share the folder with the finished versions, and Apple may refuse them.
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | while read -r x; do readlink -f "$x"; done | grep -viE 'beta|candidate' | sort -uV | tail -1)" && xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npx expo prebuild --platform ios
+      - name: Boot a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E '^ +iPhone 1[678][^(]*\(' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          mkdir -p proof
+          WS=$(ls -d ios/*.xcworkspace)
+          xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Release -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO > proof/xcode.log 2>&1 || { grep -E 'error:' proof/xcode.log | head -30; tail -40 proof/xcode.log; exit 1; }
+          mkdir built && cp -R build/Build/Products/Release-iphonesimulator/*.app built/
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: built, key: "${{ steps.built.outputs.cache-primary-key }}" }
+      - name: Play it
+        run: |
+          mkdir -p proof
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          xcrun simctl install "$UDID" "$(ls -d built/*.app)"
+          OK=0
+          "$HOME/.maestro/bin/maestro" test .maestro/launch.yaml > proof/maestro.txt 2>&1 || OK=1
+          xcrun simctl io "$UDID" screenshot proof/last.png || true
+          # Maestro keeps its screenshots in a folder of its own on some versions.
+          for n in 1-room 2-shake 3-result 4-next; do
+            [ -f "proof/$n.png" ] || find "$HOME/.maestro" . -path ./node_modules -prune -o -name "$n*.png" -print 2>/dev/null | head -1 | xargs -I{} cp {} "proof/$n.png"
+          done
+          # Tells a 3D scene that broke from one that was only slow.
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "Soggy" AND (messageType == error OR messageType == fault OR subsystem CONTAINS "react")' 2>&1 | tail -3000 > proof/device.txt || true
+          ls proof
+          cat proof/maestro.txt
+          exit $OK
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: proof, path: proof }
