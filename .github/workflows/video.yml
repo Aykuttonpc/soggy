@@ -1,0 +1,76 @@
+name: Gameplay video
+on:
+  workflow_dispatch:
+    inputs:
+      mac:
+        type: choice
+        options: [macos-26, macos-26-intel, macos-15]
+        default: macos-26
+permissions:
+  contents: read
+jobs:
+  film:
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 100
+    env:
+      APP_ID: com.soggydog.app
+      OUT: video
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.23.2, cache: npm }
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: built
+          key: film-${{ runner.arch }}-${{ hashFiles('src/**', 'assets/**', 'locales/**', 'plugins/**', 'App.tsx', 'index.ts', 'app.json', 'metro.config.js', 'package-lock.json') }}
+      # Release candidates share the folder with the finished versions.
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | while read -r x; do readlink -f "$x"; done | grep -viE 'beta|candidate' | sort -uV | tail -1)" && xcodebuild -version
+      - name: Boot a simulator
+        run: |
+          mkdir -p "$OUT"
+          xcrun simctl list devices available | tee "$OUT/devices.txt"
+          UDID=$(grep -E '^ +iPhone 17 \(' "$OUT/devices.txt" | tail -1 | grep -oE '[0-9A-F-]{36}')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          npm ci
+          npx expo prebuild --platform ios
+          WS=$(ls -d ios/*.xcworkspace)
+          xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Release -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO > "$OUT/xcode.log" 2>&1 || { grep -E 'error:' "$OUT/xcode.log" | head -30; tail -40 "$OUT/xcode.log"; exit 1; }
+          mkdir built && cp -R build/Build/Products/Release-iphonesimulator/*.app built/
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: built, key: "${{ steps.built.outputs.cache-primary-key }}" }
+      - name: Get the finger and the video tools
+        run: |
+          # Maestro lifts the finger between swipes; this one can rub in rhythm without letting go.
+          ARCH=$(uname -m); [ "$ARCH" = arm64 ] && SUM=02f22b68338bd9c63b30626bb0c639f9e7d6fb260d3b9e30e72c3eb2dd710e1e || SUM=3afe526c18fdd3100228af60d8149edfcbb41feb1fd8f8a7e81738aabe54a50c
+          curl -fsSL -o "$RUNNER_TEMP/wda.zip" "https://github.com/appium/WebDriverAgent/releases/download/v16.15.3/WebDriverAgentRunner-Build-Sim-$ARCH.zip"
+          echo "$SUM  $RUNNER_TEMP/wda.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/wda.zip" -d "$RUNNER_TEMP/wda"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$(find "$RUNNER_TEMP/wda" -name '*-Runner.app' | head -1)"
+          xcrun simctl install "$UDID" "$(ls -d built/*.app)"
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          command -v ffmpeg || brew install -q ffmpeg
+      - name: Play and film
+        run: |
+          SIMCTL_CHILD_USE_PORT=8100 xcrun simctl launch "$UDID" com.facebook.WebDriverAgentRunner.xctrunner
+          OK=0
+          python3 .github/video/play.py 2>&1 | tee "$OUT/play.txt"; OK=${PIPESTATUS[0]}
+          xcrun simctl io "$UDID" screenshot "$OUT/last.png" || true
+          xcrun simctl spawn "$UDID" log show --info --last 10m --style compact --predicate 'subsystem CONTAINS "com.facebook.react"' 2>&1 | tail -500 > "$OUT/device.txt" || true
+          exit $OK
+      - name: Make the store copy
+        run: |
+          cd "$OUT"
+          ffprobe -v error -show_entries stream=width,height,nb_frames,avg_frame_rate:format=duration raw.mp4 | tee probe.txt
+          ffmpeg -v error -y -i raw.mp4 -vf "fps=2,scale=220:-1,tile=10x7" -frames:v 1 sheet.png
+          ffmpeg -v info -i raw.mp4 -vf mpdecimate=hi=200:lo=100:frac=0.02 -fps_mode vfr -f null - 2>&1 | grep -E 'frame=' | tail -1 | tee -a probe.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: video, path: video }
