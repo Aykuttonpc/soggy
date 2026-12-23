@@ -3,9 +3,10 @@ import json, os, signal, subprocess, sys, time, urllib.request
 
 UDID, BASE = os.environ['UDID'], 'http://127.0.0.1:8100'
 OUT = os.environ.get('OUT', 'video')
+CLOCK = '/tmp/film.clock'
 
 
-def call(method, path, body=None, timeout=120):
+def call(method, path, body=None, timeout=600):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(BASE + path, data, {'Content-Type': 'application/json'}, method=method)
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -18,7 +19,7 @@ def simctl(*args, **kw):
 
 class Phone:
     def __init__(self, app):
-        self.app, self.film = app, None
+        self.app, self.film, self.slow = app, None, 1
         for _ in range(90):
             try:
                 call('GET', '/status', timeout=5); break
@@ -33,7 +34,19 @@ class Phone:
         print('screen', self.w, self.h, flush=True)
 
     def launch(self):
-        simctl('launch', UDID, self.app, check=True)
+        self.clock(1)
+        env = {**os.environ, 'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES': os.environ['CLOCK'], 'SIMCTL_CHILD_FILM_CLOCK': CLOCK}
+        simctl('launch', UDID, self.app, check=True, env=env)
+
+    def clock(self, slow):
+        """How many times slower the game runs; rests and strokes stretch with it."""
+        with open(CLOCK, 'w') as f:
+            f.write(str(slow))
+        self.slow = slow
+        time.sleep(0.5)
+
+    def rest(self, sec):
+        time.sleep(sec * self.slow)
 
     def find(self, text):
         rule = f'label MATCHES "{text}" AND visible == 1'
@@ -61,7 +74,7 @@ class Phone:
         t, x, y = points[0]
         steps = [{'type': 'pointerMove', 'duration': 0, 'x': round(x), 'y': round(y)}, {'type': 'pointerDown', 'button': 0}]
         for u, x, y in points[1:]:
-            steps.append({'type': 'pointerMove', 'duration': round((u - t) * 1000), 'x': round(x), 'y': round(y)}); t = u
+            steps.append({'type': 'pointerMove', 'duration': round((u - t) * 1000 * self.slow), 'x': round(x), 'y': round(y)}); t = u
         steps.append({'type': 'pointerUp', 'button': 0})
         call('POST', self.at + '/actions', {'actions': [{'type': 'pointer', 'id': 'finger', 'parameters': {'pointerType': 'touch'}, 'actions': steps}]})
 
@@ -73,12 +86,18 @@ class Phone:
         for line in self.film.stderr:
             if 'Recording started' in line:
                 break
-        self.began = time.time()
+        self.began = self.cut = time.time()
+
+    def start(self):
+        """The store copy begins here."""
+        self.cut = time.time()
 
     def mark(self, what):
-        print(f'{time.time() - self.began:6.2f} {what}', flush=True)
+        print(f'{time.time() - self.began:7.2f} ({(time.time() - self.cut) / self.slow:5.2f} in the film) {what}', flush=True)
 
     def stop(self):
         self.mark('stop')
+        with open(f'{OUT}/cut.txt', 'w') as f:
+            f.write(f'{self.cut - self.began:.2f} {self.slow}\n')
         self.film.send_signal(signal.SIGINT)
-        self.film.wait(60)
+        self.film.wait(180)

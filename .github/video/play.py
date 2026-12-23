@@ -6,19 +6,26 @@ p.launch()
 p.wait('ROOM 1')
 time.sleep(25)
 p.shot('1-start')
+p.clock(20)
 p.record()
-time.sleep(1)
-p.mark('rub')
+p.start()
+p.rest(0.4)
 # Five strokes a second is the rhythm the game rewards; the slow drift throws mud on every wall.
-points = []
-for i in range(int(21 / 0.03)):
-    t = i * 0.03
-    points.append((t, p.w * (0.5 + 0.2 * math.sin(t * 0.9)) + 62 * math.sin(2 * math.pi * 2.5 * t), p.h * (0.55 + 0.16 * math.sin(t * 1.3))))
-p.move(points)
-p.mark('rubbed')
-p.shot('2-rubbed')
-p.wait('(NEXT ROOM|TRY AGAIN)')
+STROKE, EACH = 0.2, 14
+for part in range(8):
+    p.mark(f'rub {part + 1}')
+    points = []
+    for i in range(EACH + 1):
+        t = i * STROKE
+        s = part * EACH * STROKE + t
+        points.append((t, p.w * (0.5 + 0.2 * math.sin(s * 0.9)) + 62 * (-1) ** i, p.h * (0.55 + 0.16 * math.sin(s * 1.3))))
+    p.move(points)
+    if part == 4:
+        p.shot('2-rubbed')
+    if p.find('(NEXT ROOM|TRY AGAIN)'):
+        break
+p.wait('(NEXT ROOM|TRY AGAIN)', 300)
 p.mark('result')
-time.sleep(3)
+p.rest(3)
 p.shot('3-result')
 p.stop()
