@@ -1,4 +1,4 @@
-appId: com.soggydog.app
+appId: com.oopsgames.soggy
 ---
 - launchApp
 - extendedWaitUntil: { visible: "ROOM 1", timeout: 90000 }

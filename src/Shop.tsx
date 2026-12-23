@@ -1,30 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { CLUB, NO_ADS, SHELVES, freeTreats, itemOf, owns, watched, type DogItem, type MuckItem, type Price, type RoomItem, type Shelf, type Wallet } from './shop';
-import { short } from './idle';
-import { Bone, Btn, DogFace, Film, INK, MuckDrop, RoomTile, font } from './ui';
+import { CLUB, SHELVES, itemOf, owns, type DogItem, type MuckItem, type Price, type RoomItem, type Shelf, type Wallet } from './shop';
+import { GOLD } from './idle';
+import { ShopLinks } from './ShopLinks';
+import { goodsOf, skuOf } from './store';
+import type { Till } from './useTill';
+import { Bone, Btn, DogFace, INK, MuckDrop, RoomTile, font } from './ui';
 
 export type Tab = Shelf | 'more';
-export type Sale = { name: string; usd: string; what: string; give: () => void };
+export type Sale = { sku: string; name: string; usd: string; what: string };
 const TABS: [Tab, string][] = [['dog', 'DOGS'], ['muck', 'MUCK'], ['room', 'ROOMS'], ['more', 'MORE']];
 export const SHEET = 356;
 
-function Tag({ price, seen }: { price: Price; seen: number }) {
+function Tag({ price, usd }: { price: Price; usd: string }) {
   if (!price) return <Text style={s.tag}>Free</Text>;
-  if ('usd' in price) return <Text style={s.tag}>{price.usd}</Text>;
-  return 'treats' in price
-    ? <View style={s.line}><Bone size={15} /><Text style={s.tag}>{price.treats}</Text></View>
-    : <View style={s.line}><Film size={15} /><Text style={s.tag}>{seen}/{price.videos}</Text></View>;
+  if ('usd' in price) return <Text numberOfLines={1} adjustsFontSizeToFit style={s.tag}>{usd}</Text>;
+  return <View style={s.line}><Bone size={15} /><Text style={s.tag}>{price.treats}</Text></View>;
 }
 
 type Props = {
-  wallet: Wallet; bottom: number; start: Tab;
+  wallet: Wallet; till: Till; bottom: number; start: Tab;
   onTry: (shelf: Shelf, id: string) => void; onWear: (shelf: Shelf, id: string) => void; onTreats: (shelf: Shelf, id: string) => void;
-  onVideo: (shelf: Shelf, id: string) => void; onSale: (shelf: Shelf, id: string) => void; onClub: () => void; onNoAds: () => void; onFree: () => void; onClose: () => void;
+  onSale: (shelf: Shelf, id: string) => void; onClub: () => void; onGold: () => void; onClose: () => void;
 };
 
 /** The dog above the sheet tries things on, so what is sold is always the real thing. */
-export function ShopSheet({ wallet, bottom, start, onTry, onWear, onTreats, onVideo, onSale, onClub, onNoAds, onFree, onClose }: Props) {
+export function ShopSheet({ wallet, till, bottom, start, onTry, onWear, onTreats, onSale, onClub, onGold, onClose }: Props) {
   const [tab, setTab] = useState<Tab>(start);
   const [on, setOn] = useState<string>(start === 'more' ? '' : wallet.look[start]);
   const v = useRef(new Animated.Value(0)).current;
@@ -52,7 +53,7 @@ export function ShopSheet({ wallet, bottom, start, onTry, onWear, onTreats, onVi
               return (
                 <Pressable key={i.id} accessibilityRole="button" accessibilityLabel={i.name} accessibilityState={{ selected: on === i.id }} onPress={() => tap(shelf, i.id)} style={[s.cell, { width: wide }, have && s.have, on === i.id && s.cellOn]}>
                   {shelf === 'dog' ? <DogFace d={i as DogItem} size={70} /> : shelf === 'muck' ? <MuckDrop m={i as MuckItem} size={70} /> : <RoomTile r={i as RoomItem} size={74} />}
-                  {have ? <Text style={[s.tag, { color: worn ? '#1FA657' : '#5A6588' }]}>{worn ? 'ON' : 'Yours'}</Text> : <Tag price={i.price} seen={watched(wallet, shelf, i.id)} />}
+                  {have ? <Text style={[s.tag, { color: worn ? '#1FA657' : '#5A6588' }]}>{worn ? 'ON' : 'Yours'}</Text> : <Tag price={i.price} usd={i.price && 'usd' in i.price ? till.price(skuOf(shelf, i.id), i.price.usd) : ''} />}
                 </Pressable>
               );
             })}
@@ -60,17 +61,16 @@ export function ShopSheet({ wallet, bottom, start, onTry, onWear, onTreats, onVi
           <View style={s.deal}>
             <Text numberOfLines={1} adjustsFontSizeToFit style={s.name}>{item.name}</Text>
             {mine ? <Btn small label="PLAY" onPress={onClose} style={s.buy} />
-              : price && 'usd' in price ? <Btn small label={`BUY ${price.usd}`} color="#FF4D8D" onPress={() => onSale(shelf, item.id)} style={s.buy} />
-              : price && 'videos' in price ? <Btn small label={`WATCH ${watched(wallet, shelf, item.id)}/${price.videos}`} color="#7C5CFF" icon={<Film />} onPress={() => onVideo(shelf, item.id)} style={s.buy} />
+              : price && 'usd' in price ? <Btn small label={`BUY ${till.price(skuOf(shelf, item.id), price.usd)}`} color="#FF4D8D" onPress={() => onSale(shelf, item.id)} style={s.buy} />
               : price && wallet.treats >= price.treats ? <Btn small label={`${price.treats}`} name={`Buy for ${price.treats} treats`} color="#2FC46B" icon={<Bone size={24} />} onPress={() => onTreats(shelf, item.id)} style={s.buy} />
-              : price && <Btn small label={`${price.treats - wallet.treats} MORE`} name={`${price.treats - wallet.treats} more treats needed`} color="#9AA3BD" icon={<Bone size={24} />} onPress={() => setTab('more')} style={s.buy} />}
+              : price && <Btn small label={`${price.treats - wallet.treats} MORE`} name={`${price.treats - wallet.treats} more treats needed`} color="#9AA3BD" icon={<Bone size={24} />} onPress={onClose} style={s.buy} />}
           </View>
         </>
       ) : (
         <View style={s.offers}>
-          <Offer title={CLUB.name} text="Every dog, muck and room. No ads." have={wallet.club} button={`${CLUB.usd} / ${CLUB.per}`} color="#FF4D8D" back="#FFF0C2" onPress={onClub} />
-          <Offer title={NO_ADS.name} text="No more ads between rooms." have={wallet.noAds || wallet.club} button={NO_ADS.usd} color="#2F8FE8" back="#E2F1FF" onPress={onNoAds} />
-          <Offer title={`${short(freeTreats(wallet))} free treats`} text="Watch a short video." button="WATCH" color="#7C5CFF" back="#EEE8FF" onPress={onFree} />
+          <Offer title={CLUB.name} text={CLUB.what} have={wallet.club} button={till.price(CLUB.sku, CLUB.usd)} color="#FF4D8D" back="#FFF0C2" onPress={onClub} />
+          <Offer title={GOLD.name} text="The salon earns double, forever." have={wallet.salon.gold} button={till.price(GOLD.sku, GOLD.usd)} color="#2F8FE8" back="#E2F1FF" onPress={onGold} />
+          <ShopLinks till={till} color="#5A6588" />
         </View>
       )}
     </Animated.View>
@@ -86,38 +86,17 @@ function Offer({ title, text, button, color, back, have, onPress }: { title: str
   );
 }
 
-/** Test builds have no store behind them, and the player is told so before tapping. */
-export function SaleBox({ sale, onNo }: { sale: Sale; onNo: () => void }) {
+export function SaleBox({ sale, till, onNo }: { sale: Sale; till: Till; onNo: () => void }) {
+  const goods = goodsOf(sale.sku), item = goods && itemOf(...goods);
   return (
     <View style={s.veil}>
       <View style={s.box}>
+        {item && (goods[0] === 'dog' ? <DogFace d={item as DogItem} size={104} /> : goods[0] === 'muck' ? <MuckDrop m={item as MuckItem} size={104} /> : <RoomTile r={item as RoomItem} size={110} />)}
         <Text style={s.boxTitle}>{sale.name}</Text>
-        <Text style={s.boxPrice}>{sale.usd}</Text>
         <Text style={s.boxText}>{sale.what}</Text>
-        <Text style={s.boxNote}>Free while we test. You won't be charged.</Text>
-        <Btn label="GET IT" color="#FF4D8D" onPress={sale.give} style={{ alignSelf: 'stretch' }} />
+        <Btn label={till.busy ? 'ONE SECOND...' : `BUY ${till.price(sale.sku, sale.usd)}`} color="#FF4D8D" onPress={() => till.pay(sale.sku)} style={{ alignSelf: 'stretch', marginTop: 8 }} />
+        {till.note !== '' && <Text style={s.boxNote}>{till.note}</Text>}
         <Pressable accessibilityRole="button" onPress={onNo} hitSlop={8}><Text style={s.no}>Not now</Text></Pressable>
-      </View>
-    </View>
-  );
-}
-
-const AD_S = 3;
-/** Holds the place of a real ad, so the trial shows how often the game would stop for one. */
-export function AdBreak({ reward, onDone }: { reward: string | null; onDone: () => void }) {
-  const [left, setLeft] = useState(AD_S);
-  useEffect(() => {
-    const t = setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000);
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <View style={[s.veil, { backgroundColor: '#17203F' }]}>
-      <Film size={96} color="#FFC22E" />
-      <Text style={[s.boxTitle, { color: '#fff', marginTop: 14 }]}>Ad break</Text>
-      <Text style={[s.boxText, { color: '#C9D2EE' }]}>A real ad will play here later.</Text>
-      {reward && <Text style={[s.boxText, { color: '#FFC22E', fontSize: 20 }]}>{reward}</Text>}
-      <View style={{ height: 70, justifyContent: 'center' }}>
-        {left ? <Text style={[s.boxPrice, { color: '#fff' }]}>{left}</Text> : <Btn label={reward ? 'TAKE IT' : 'KEEP PLAYING'} onPress={onDone} style={{ minWidth: 200 }} />}
       </View>
     </View>
   );
@@ -147,8 +126,7 @@ const s = StyleSheet.create({
   veil: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(23,32,63,0.72)', alignItems: 'center', justifyContent: 'center', padding: 26 },
   box: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 28, borderWidth: 4, borderColor: INK, padding: 22, alignItems: 'center', gap: 8 },
   boxTitle: { ...font, fontSize: 28, textAlign: 'center' },
-  boxPrice: { ...font, fontSize: 44, color: '#FF4D8D' },
   boxText: { ...font, fontSize: 17, color: '#5A6588', textAlign: 'center' },
-  boxNote: { ...font, fontSize: 16, color: '#1FA657', textAlign: 'center', marginBottom: 6 },
+  boxNote: { ...font, fontSize: 14, color: '#5A6588', textAlign: 'center' },
   no: { ...font, fontSize: 17, color: '#5A6588', paddingVertical: 8 },
 });

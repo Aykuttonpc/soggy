@@ -13,8 +13,8 @@ const GROW = 1.17, TOP = 400;
 export const MILES = [10, 25, 50, 100, 200];
 /** The cat keeps the salon open this long after the player leaves. */
 export const HOURS = [2, 4, 8, 12, 24], HELP_COST = [120, 900, 8000, 60000];
-export const GOLD = { name: 'Golden touch', usd: '$2.99' };
-export const RUSH = 2, RUSH_MAX_S = 1800, WIN_RUSH_S = 120, VIDEO_RUSH_S = 600, AWAY_S = 300, DOG_BONUS = 0.1;
+export const GOLD = { sku: 'salon_gold', name: 'Golden touch', usd: '$2.99' };
+export const RUSH = 2, RUSH_MAX_S = 1800, WIN_RUSH_S = 120, FREE_RUSH_S = 600, AWAY_S = 300, DOG_BONUS = 0.1;
 
 export type Salon = { levels: number[]; help: number; at: number; until: number; part: number; gold: boolean };
 export const newSalon = (): Salon => ({ levels: STATIONS.map((_, i) => (i ? 0 : 1)), help: 0, at: 0, until: 0, part: 0, gold: false });

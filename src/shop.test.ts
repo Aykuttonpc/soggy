@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AD_EVERY, SHELVES, adDue, buyWithTreats, itemOf, newWallet, owns, payFor, readWallet, unlock, watchFor, wear, type Shelf } from './shop.ts';
+import { SHELVES, buyWithTreats, itemOf, newWallet, owns, payFor, readWallet, unlock, wear, type Shelf } from './shop.ts';
 
 test('every shelf fits on one screen and starts with something free', () => {
   for (const list of Object.values(SHELVES)) {
@@ -27,21 +27,9 @@ test('the same name on two shelves is two things', () => {
   assert.equal(wear(w, 'muck', 'gold').look.muck, 'mixed');
 });
 
-test('videos add up to the item', () => {
-  let w = newWallet();
-  for (let i = 0; i < 2; i++) w = watchFor(w, 'dog', 'gus');
-  assert.ok(!owns(w, 'dog', 'gus'));
-  w = watchFor(w, 'dog', 'gus');
-  assert.equal(w.look.dog, 'gus');
-});
-
-test('the club opens everything and stops the ads', () => {
-  const w = { ...newWallet(), club: true, rooms: AD_EVERY };
+test('the club opens everything in the shop', () => {
+  const w = { ...newWallet(), club: true };
   for (const [shelf, list] of Object.entries(SHELVES)) for (const i of list) assert.ok(owns(w, shelf as Shelf, i.id));
-  assert.ok(!adDue(w));
-  assert.ok(adDue({ ...w, club: false }));
-  assert.ok(!adDue({ ...w, club: false, noAds: true }));
-  assert.ok(!adDue(newWallet()));
 });
 
 test('the first dog comes within a handful of rooms', () => {

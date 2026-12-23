@@ -29,6 +29,9 @@ jobs:
     # Only this Mac has the iOS 27 SDK, which Apple asks for from April 2027.
     runs-on: ${{ inputs.mac || 'xcode-27' }}
     timeout-minutes: 150
+    env:
+      # Testers get their own copy, so the store name stays free for the real one.
+      APP_ID: com.soggydog.app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +39,7 @@ jobs:
       - run: npm ci
       # Release candidates share the folder with the finished versions, and Apple may refuse them.
       - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | while read -r x; do readlink -f "$x"; done | grep -viE 'beta|candidate' | sort -uV | tail -1)" && xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+      - run: sed -i '' "/bundleIdentifier/s/com\.oopsgames\.soggy/$APP_ID/" app.json && grep bundleIdentifier app.json
       - run: npx expo prebuild --platform ios
       - name: Signing files
         env:
@@ -85,7 +89,7 @@ jobs:
           <key>signingStyle</key><string>manual</string>
           <key>teamID</key><string>$TEAM</string>
           <key>manageAppVersionAndBuildNumber</key><false/>
-          <key>provisioningProfiles</key><dict><key>com.soggydog.app</key><string>$PROFILE_NAME</string></dict>
+          <key>provisioningProfiles</key><dict><key>$APP_ID</key><string>$PROFILE_NAME</string></dict>
           </dict></plist>
           P
           xcodebuild -exportArchive -archivePath app.xcarchive -exportOptionsPlist export.plist -exportPath out

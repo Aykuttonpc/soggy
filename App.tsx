@@ -8,11 +8,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, AppState, Easing, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions, Dimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { AdBreak, SHEET, SaleBox, ShopSheet, type Sale, type Tab } from './src/Shop';
+import { SHEET, SaleBox, ShopSheet, type Sale, type Tab } from './src/Shop';
 import { Earnings, PlusOne, SALON_SHEET, SalonSheet, canGrow, type Plus } from './src/SalonSheet';
 import { AskNudge, DailyCard, MedalDog, Toast, Todo, type Note } from './src/Extras';
 import { MEDAL_PAY, dayOf, giftOf, goldAt, guestOf, medalOf, scoreOf, shareText, visit, type Guest, type Medal } from './src/daily';
-import { AWAY_S, GOLD, HOURS, VIDEO_RUSH_S, WIN_RUSH_S, addRush, rushLeft, scrubPay, settle, short } from './src/idle';
+import { AWAY_S, GOLD, HOURS, FREE_RUSH_S, WIN_RUSH_S, addRush, rushLeft, scrubPay, settle, short } from './src/idle';
 import { plan } from './src/nudge';
 import { askNudges, setNudges } from './src/remind';
 import { payOf, progress, sayOf, type Tally as Did } from './src/tasks';
@@ -20,9 +20,11 @@ import { covered, newDirt } from './src/room';
 import { course, extraOf, jump, newRun, runBefore, steer, stepRun, type Bit, type Run } from './src/run';
 import { ROUND_S, passed, reached, roundOf, thingsOf, woke, wording, type Tally } from './src/rounds';
 import { NATURAL, feel, newShake, rub, step, touch, type Feel, type Shake } from './src/shake';
-import { CLUB, EXTRA_S, NO_ADS, adDue, buyWithTreats, crew, freeTreats, growStation, hireHelp, income, itemOf, newWallet, payFor, readWallet, unlock, watchFor, wear, type Look, type Shelf, type Wallet } from './src/shop';
+import { CLUB, EXTRA_S, buyWithTreats, crew, growStation, hireHelp, income, itemOf, newWallet, payFor, readWallet, wear, type Look, type Shelf, type Wallet } from './src/shop';
 import { play, setSound, startSound } from './src/sound';
-import { Bone, Btn, Film, INK, Outlined, font } from './src/ui';
+import { goodsOf, grant, nameOf, skuOf } from './src/store';
+import { Bone, Btn, INK, Outlined, font } from './src/ui';
+import { useTill } from './src/useTill';
 import { drew, due, hurry, newPace, shouldWait } from './src/pace';
 import { makeWorld, type World } from './src/world';
 
@@ -43,7 +45,6 @@ type Hud = { rate: number; feel: Feel; charge: number; left: number; got: number
 type Result = { mess: number; got: number; won: boolean; near: boolean; woken: boolean; best: boolean; pay: number; guest?: { score: number; medal: Medal; fresh: boolean } };
 type RunHud = { far: number; mud: number; bones: number };
 type Home = { mud: number; bones: number; extra: number; rush: number };
-type Ad = { reward: string | null; then: () => void };
 type Game = { phase: Phase; shake: Shake; tally: Tally; left: number; owed: number; pull: number; mid: number; down: boolean; tock: number; hud: number; total: number; more: boolean; show: number; shop: boolean; salon: boolean; muddy: boolean; guest: Guest | null; counted: { blasts: number; cake: number }; run: Run | null; bits: Bit[]; from: { x: number; y: number } };
 const newGame = (extra = 0): Game => ({ phase: 'ready', guest: null, counted: { blasts: 0, cake: 0 }, shake: newShake(), tally: { dirt: newDirt(), cake: 0, cat: 0, blasts: 0 }, left: ROUND_S + extra, total: ROUND_S + extra, owed: 0, pull: 0, mid: 0, down: false, tock: 5, hud: 0, more: false, show: 0, shop: false, salon: false, muddy: false, run: null, bits: [], from: { x: 0, y: 0 } });
 
@@ -87,10 +88,9 @@ function Play() {
   const [wallet, setWallet] = useState<Wallet>(newWallet);
   const [shop, setShop] = useState<Tab | null>(null);
   const [sale, setSale] = useState<Sale | null>(null);
-  const [ad, setAd] = useState<Ad | null>(null);
+  const [ready, setReady] = useState(false);
   const [runHud, setRunHud] = useState<RunHud>({ far: 0, mud: 0, bones: 0 });
   const [home, setHome] = useState<Home | null>(null);
-  const [doubled, setDoubled] = useState(false);
   const [salon, setSalon] = useState(false);
   const [plus, setPlus] = useState<Plus[]>([]);
   const [rubbed, setRubbed] = useState(false);
@@ -163,8 +163,6 @@ function Play() {
     keep({ ...purse.current, nudge: ok ? 'on' : 'off' }); play('tick'); remind();
   };
   const earn = (treats: number) => keep({ ...purse.current, treats: purse.current.treats + treats });
-  /** Club members get the reward without the video. */
-  const reward = (text: string, then: () => void) => { if (purse.current.club) then(); else setAd({ reward: text, then }); };
   const load = (i: number, extra = 0, visitor: Guest | null = null) => {
     // Seconds won in a run wait for the next normal room; the dog of the day is the same try for everybody.
     at.current = i; if (!visitor) spare.current = extra;
@@ -172,7 +170,7 @@ function Play() {
     g.current.guest = visitor;
     const r = roundNow();
     world.begin(g.current.tally.dirt, thingsOf(r), r.muck, visitor ? dayOf(new Date()) : i, visitor ? { dog: visitor.dog.id, muck: 'mixed', room: 'mixed' } : purse.current.look);
-    setGuest(visitor); setN(i); setPhase('ready'); setResult(null); setShout(null); setHome(null); setDoubled(false);
+    setGuest(visitor); setN(i); setPhase('ready'); setResult(null); setShout(null); setHome(null);
     setHud({ rate: 0, feel: 'still', charge: 0, left: g.current.total, got: 0, mess: 0 });
   };
   const startRun = (i: number) => {
@@ -180,7 +178,7 @@ function Play() {
     const run = newRun(i);
     g.current = { ...newGame(), phase: 'run', run, bits: course(i, run.long) };
     world.startRun(roundOf(i).muck, purse.current.look);
-    setN(i); setPhase('run'); setResult(null); setShout(null); setHome(null); setDoubled(false);
+    setN(i); setPhase('run'); setResult(null); setShout(null); setHome(null);
     setRunHud({ far: 0, mud: 0, bones: 0 });
     play('bark');
   };
@@ -192,8 +190,8 @@ function Play() {
     load(at.current, 0, guestOf(day)); play('bark');
   };
   const next = () => {
-    const i = at.current + 1, go = () => (runBefore(i) ? startRun(i) : load(i));
-    if (adDue(purse.current)) setAd({ reward: null, then: go }); else go();
+    const i = at.current + 1;
+    if (runBefore(i)) startRun(i); else load(i);
   };
   /** The shop shows an empty room with nothing in the way of the muck. */
   const tryOn = (shelf: Shelf, id: string) => {
@@ -203,6 +201,7 @@ function Play() {
     if (shelf === 'muck') { world.spray(90, 0, 0.3, true); play('splat'); } else play('flap', 0.5);
   };
   const openShop = (tab: Tab) => {
+    till.look();
     if (g.current.phase === 'done') load(result?.won ? at.current + 1 : at.current);
     world.lift(SHEET / height / 2.3);
     setShop(tab);
@@ -228,10 +227,20 @@ function Play() {
     if (first) { play('win'); buzz('good'); } else { play('cake', 0.7); buzz('light'); }
     return true;
   };
+  const gold = () => sell(GOLD.sku, GOLD.usd, 'The salon earns double, forever.');
   const hire = () => { const w = hireHelp(purse.current); if (!w) return; keep(w); syncSalon(); play('meow'); buzz('good'); };
   const rush = (sec: number) => keep({ ...purse.current, salon: addRush(purse.current.salon, Date.now(), sec) });
   const got = (w: Wallet, shelf: Shelf, id: string) => { keep(w); tryOn(shelf, id); play('win'); buzz('good'); world.cheer(); };
-  const sell = (name: string, usd: string, what: string, give: () => void) => setSale({ name, usd, what, give: () => { setSale(null); give(); } });
+  const till = useTill(ready, async (sku, asked) => {
+    const w = grant(purse.current, sku), goods = goodsOf(sku);
+    if (w !== purse.current) keep(w);
+    // keep() swallows a failed write; the receipt may only be finished once the goods are really saved.
+    await AsyncStorage.setItem(WALLET_KEY, JSON.stringify(purse.current));
+    if (!asked) return;
+    setSale(null);
+    if (goods && g.current.shop) got(wear(purse.current, ...goods), ...goods); else { play('win'); buzz('good'); }
+  });
+  const sell = (sku: string, usd: string, what: string) => { play('tick'); till.hush(); setSale({ sku, name: nameOf(sku), usd, what }); };
   useMemo(() => world.begin(g.current.tally.dirt, thingsOf(roundOf(0)), roundOf(0).muck, 0, purse.current.look), []);
 
   useEffect(() => {
@@ -249,6 +258,7 @@ function Play() {
       purse.current = { ...stored, treats: stored.treats + purse.current.treats };
       setWallet(purse.current);
       saved.current = true;
+      setReady(true);
       remind();
       if (g.current.phase === 'ready' && !g.current.shop && !g.current.salon) load(i > 0 ? i : 0);
     }).catch(() => {});
@@ -481,18 +491,16 @@ function Play() {
       )}
       {result && !result.guest && (
         <Card result={result} unit={unit} need={round.goal.need} bottom={inset.bottom + 22} onNext={() => (result.won ? next() : load(n))} onAgain={() => load(n)}
-          onDouble={doubled ? null : () => reward(`+${result.pay} treats`, () => { earn(result.pay); setDoubled(true); play('win'); })}
-          onMore={result.won || result.woken || g.current.more ? null : () => reward(`+${EXTRA_S} seconds`, more)} onShop={() => openShop('dog')} onSalon={openSalon} />
+          onMore={result.won || result.woken || g.current.more ? null : more} onShop={() => openShop('dog')} onSalon={openSalon} />
       )}
       {home && (
         <Sheet bottom={inset.bottom + 22}>
           <Text style={s.cardTitle}>{home.mud >= 75 ? 'Filthy!' : home.mud >= 35 ? 'Nice and muddy!' : 'Way too clean!'}</Text>
           <Text style={s.big}>+{home.extra} s</Text>
           <Text style={s.small}>more time to shake in the next room</Text>
-          <Pay treats={doubled ? home.bones * 2 : home.bones} />
+          <Pay treats={home.bones} />
           {home.rush > 0 && <Text style={s.rush}>{`Salon earns double for ${spell(home.rush)}`}</Text>}
           <Btn label="GO SHAKE!" onPress={() => load(at.current, home.extra)} style={s.wide} />
-          {!doubled && home.bones > 0 && <Btn small label="DOUBLE TREATS" color="#7C5CFF" icon={<Film />} onPress={() => reward(`+${home.bones} treats`, () => { earn(home.bones); setDoubled(true); play('win'); })} style={s.wide} />}
         </Sheet>
       )}
 
@@ -508,40 +516,35 @@ function Play() {
           {plus.map((p) => <PlusOne key={p.id} p={p} onEnd={() => setPlus((list) => list.filter((q) => q.id !== p.id))} />)}
           {!rubbed && <View pointerEvents="none" style={[s.hint, { bottom: SALON_SHEET + inset.bottom + 6 }]}><Outlined text="TAP THE DOGS TO WASH FASTER" style={{ ...s.hintText, fontSize: 17 }} /></View>}
           <SalonSheet wallet={wallet} bottom={inset.bottom} onGrow={grow} onHelp={hire}
-            onRush={() => reward('Salon x2 for 10 minutes', () => { rush(VIDEO_RUSH_S); syncSalon(); play('win'); })}
-            onGold={() => sell(GOLD.name, GOLD.usd, 'The salon earns double, forever.', () => { keep({ ...purse.current, salon: { ...purse.current.salon, gold: true } }); play('win'); buzz('good'); })} />
+            onRush={() => { rush(FREE_RUSH_S); syncSalon(); play('win'); }}
+            goldPrice={till.price(GOLD.sku, GOLD.usd)} onGold={gold} />
         </>
       )}
 
       {shop && (
         <>
           <View pointerEvents="box-none" style={[s.top, { paddingTop: inset.top + 8 }]}><View style={{ alignItems: 'flex-end' }}><Purse treats={wallet.treats} /></View></View>
-          <ShopSheet wallet={wallet} bottom={inset.bottom} start={shop} onClose={closeShop} onTry={tryOn}
+          <ShopSheet wallet={wallet} till={till} bottom={inset.bottom} start={shop} onClose={closeShop} onTry={tryOn}
             onWear={(shelf, id) => { keep(wear(purse.current, shelf, id)); tryOn(shelf, id); }}
             onTreats={(shelf, id) => { const w = buyWithTreats(purse.current, shelf, id); if (w) got(w, shelf, id); }}
-            onVideo={(shelf, id) => reward(itemOf(shelf, id).name, () => { const w = watchFor(purse.current, shelf, id); if (w.look[shelf] === id) got(w, shelf, id); else keep(w); })}
-            onSale={(shelf, id) => { const i = itemOf(shelf, id); if (i.price && 'usd' in i.price) sell(i.name, i.price.usd, 'Yours forever.', () => got(unlock(purse.current, shelf, id), shelf, id)); }}
-            onClub={() => sell(CLUB.name, `${CLUB.usd} a ${CLUB.per}`, 'Every dog, muck and room. No ads.', () => { keep({ ...purse.current, club: true }); play('win'); world.cheer(); })}
-            onNoAds={() => sell(NO_ADS.name, NO_ADS.usd, 'No more ads between rooms.', () => { keep({ ...purse.current, noAds: true }); play('win'); })}
-            onFree={() => { const n = freeTreats(purse.current); reward(`+${short(n)} treats`, () => { earn(n); play('win'); }); }} />
+            onSale={(shelf, id) => { const p = itemOf(shelf, id).price; if (p && 'usd' in p) sell(skuOf(shelf, id), p.usd, 'Yours forever.'); }}
+            onClub={() => sell(CLUB.sku, CLUB.usd, CLUB.what)} onGold={gold} />
         </>
       )}
-      {back > 0 && phase === 'ready' && !shop && !ad && !sale && (
+      {back > 0 && phase === 'ready' && !shop && !sale && (
         <View style={s.veil}>
           <Sheet bottom={inset.bottom + 22}>
             <Text style={s.cardTitle}>Welcome back!</Text>
             <Text style={s.small}>While you were away, your salon made</Text>
             <View style={[s.pay, { marginVertical: 8 }]}><Bone size={44} /><Text style={[s.big, { fontSize: 54, lineHeight: 60, color: '#C98200' }]}>{short(back)}</Text></View>
             <Btn label="COLLECT" onPress={() => { setBack(0); play('win'); }} style={s.wide} />
-            <Btn small label="DOUBLE IT" color="#7C5CFF" icon={<Film />} onPress={() => { const n = back; reward(`+${short(n)} treats`, () => { earn(n); setBack(0); play('win'); }); }} style={s.wide} />
           </Sheet>
         </View>
       )}
       {todo && <Todo wallet={wallet} day={today} onNudge={() => answer(wallet.nudge !== 'on')} onClose={() => setTodo(false)} />}
-      {phase === 'ready' && !guest && !shop && !salon && !todo && !ad && !back && wallet.streak.days > 0 && wallet.nudge === 'new' && <AskNudge day={today} onYes={() => answer(true)} onNo={() => answer(false)} />}
+      {phase === 'ready' && !guest && !shop && !salon && !todo && !back && wallet.streak.days > 0 && wallet.nudge === 'new' && <AskNudge day={today} onYes={() => answer(true)} onNo={() => answer(false)} />}
       {notes[0] && <Toast key={notes[0].id} note={notes[0]} top={inset.top + 6} />}
-      {sale && <SaleBox sale={sale} onNo={() => setSale(null)} />}
-      {ad && <AdBreak reward={ad.reward} onDone={() => { setAd(null); ad.then(); }} />}
+      {sale && <SaleBox sale={sale} till={till} onNo={() => setSale(null)} />}
     </View>
   );
 }
@@ -609,19 +612,18 @@ const Purse = ({ treats, onPress }: { treats: number; onPress?: () => void }) =>
 );
 const Pay = ({ treats }: { treats: number }) => <View style={s.pay}><Bone size={26} /><Text style={s.payText}>+{treats}</Text></View>;
 
-type CardProps = { result: Result; unit: string; need: number; bottom: number; onNext: () => void; onAgain: () => void; onDouble: (() => void) | null; onMore: (() => void) | null; onShop: () => void; onSalon: () => void };
-function Card({ result: r, unit, need, bottom, onNext, onAgain, onDouble, onMore, onShop, onSalon }: CardProps) {
+type CardProps = { result: Result; unit: string; need: number; bottom: number; onNext: () => void; onAgain: () => void; onMore: (() => void) | null; onShop: () => void; onSalon: () => void };
+function Card({ result: r, unit, need, bottom, onNext, onAgain, onMore, onShop, onSalon }: CardProps) {
   return (
     <Sheet bottom={bottom}>
       <Text style={s.cardTitle}>{title(r)}</Text>
       <Text style={s.big}>{r.mess}%</Text>
       <Text style={s.small}>{r.best ? 'of the room is soggy. New best!' : 'of the room is soggy'}</Text>
       {!r.won && !r.woken && <Text style={s.small}>Goal: {r.got}{unit} of {need}{unit}</Text>}
-      <Pay treats={onDouble ? r.pay : r.pay * 2} />
+      <Pay treats={r.pay} />
       {r.won && <Text style={s.rush}>{`Salon earns double for ${spell(WIN_RUSH_S)}`}</Text>}
       <Btn label={r.won ? 'NEXT ROOM' : 'TRY AGAIN'} onPress={onNext} style={s.wide} />
-      {onMore ? <Btn small label={`${EXTRA_S} MORE SECONDS`} color="#7C5CFF" icon={<Film />} onPress={onMore} style={s.wide} />
-        : onDouble && r.won ? <Btn small label="DOUBLE TREATS" color="#7C5CFF" icon={<Film />} onPress={onDouble} style={s.wide} /> : null}
+      {onMore ? <Btn small label={`${EXTRA_S} MORE SECONDS`} color="#7C5CFF" onPress={onMore} style={s.wide} /> : null}
       <View style={s.links}>
         {r.won && <Pressable accessibilityRole="button" onPress={onAgain} hitSlop={8}><Text style={s.link}>Shake again</Text></Pressable>}
         <Pressable accessibilityRole="button" onPress={onSalon} hitSlop={8}><Text style={[s.link, { color: '#7C5CFF' }]}>Salon</Text></Pressable>

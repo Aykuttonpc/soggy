@@ -28,10 +28,6 @@ export function Btn({ label, onPress, color = '#2FC46B', small, icon, style, nam
 export const Bone = ({ size = 20 }: { size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24"><Path d="M7.5 13.5l6-6a3 3 0 112-3.5 3 3 0 113 3.5 3 3 0 01-3.5 2.500l-6 6a3 3 0 11-2 3.5 3 3 0 11-3-3.5 3 3 0 013.5-2.500z" fill="#FFC22E" stroke={INK} strokeWidth={2} strokeLinejoin="round" /></Svg>
 );
-export const Film = ({ size = 20, color = '#fff' }: { size?: number; color?: string }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24"><Rect x={2} y={4} width={20} height={16} rx={4} fill={color} stroke={INK} strokeWidth={2} /><Path d="M10 8.500l6 3.5-6 3.500z" fill={INK} /></Svg>
-);
-
 const RAINBOW = ['#FF4D5E', '#FF9A2B', '#FFD93B', '#3ECB6B', '#3C9BFF', '#9A5CFF'];
 export function DogFace({ d, size }: { d: DogItem; size: number }) {
   const x = d.extra;

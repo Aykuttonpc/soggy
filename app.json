@@ -8,7 +8,7 @@
     "userInterfaceStyle": "light",
     "backgroundColor": "#FFF6E9",
     "ios": {
-      "bundleIdentifier": "com.soggydog.app",
+      "bundleIdentifier": "com.oopsgames.soggy",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false
@@ -49,7 +49,7 @@
       }
     },
     "android": {
-      "package": "com.soggydog.app",
+      "package": "com.oopsgames.soggy",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-front.png",
         "backgroundColor": "#5CC8F2"
@@ -67,6 +67,7 @@
     "plugins": [
       "./plugins/no-push",
       "expo-notifications",
+      "expo-iap",
       [
         "expo-font",
         {

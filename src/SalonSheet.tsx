@@ -3,7 +3,7 @@ import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'r
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import { GOLD, HOURS, MILES, STATIONS, costOf, helpCost, nextMile, rushLeft, short, tierOf } from './idle';
 import { crew, income, type Wallet } from './shop';
-import { Bone, Btn, Film, INK, Outlined, font } from './ui';
+import { Bone, Btn, INK, Outlined, font } from './ui';
 
 export const SALON_SHEET = 300;
 const native = Platform.OS !== 'web';
@@ -28,8 +28,8 @@ function Icon({ i, size = 38 }: { i: number; size?: number }) {
   );
 }
 
-type Props = { wallet: Wallet; bottom: number; onGrow: (i: number) => boolean; onHelp: () => void; onRush: () => void; onGold: () => void };
-export function SalonSheet({ wallet, bottom, onGrow, onHelp, onRush, onGold }: Props) {
+type Props = { wallet: Wallet; bottom: number; onGrow: (i: number) => boolean; onHelp: () => void; onRush: () => void; goldPrice: string; onGold: () => void };
+export function SalonSheet({ wallet, bottom, onGrow, onHelp, onRush, goldPrice, onGold }: Props) {
   const v = useRef(new Animated.Value(0)).current, held = useRef<ReturnType<typeof setInterval> | null>(null);
   const stop = () => { if (held.current) clearInterval(held.current); held.current = null; };
   useEffect(() => { Animated.spring(v, { toValue: 1, friction: 9, tension: 80, useNativeDriver: native }).start(); return stop; }, []);
@@ -58,9 +58,10 @@ export function SalonSheet({ wallet, bottom, onGrow, onHelp, onRush, onGold }: P
         {cell(HELP, 'Night cat', `${HOURS[salon.help]} h`, help, help === null ? 'All day!' : `Works ${HOURS[salon.help + 1]} h`, salon.help / (HOURS.length - 1), onHelp)}
       </View>
       <View style={s.deals}>
-        <Btn small label="x2 FOR 10 MIN" color="#7C5CFF" icon={<Film />} onPress={onRush} style={s.deal} />
+        {rushLeft(salon, Date.now()) ? <View style={[s.deal, s.gold]}><Text style={s.goldText}>x2 IS ON</Text></View>
+          : <Btn small label="x2 FOR 10 MIN" color="#7C5CFF" onPress={onRush} style={s.deal} />}
         {salon.gold ? <View style={[s.deal, s.gold]}><Text style={s.goldText}>GOLDEN TOUCH ON</Text></View>
-          : <Btn small label={`x2 FOREVER ${GOLD.usd}`} name={`${GOLD.name}, ${GOLD.usd}`} color="#FF4D8D" onPress={onGold} style={s.deal} />}
+          : <Btn small label={`x2 FOREVER ${goldPrice}`} name={`${GOLD.name}, ${goldPrice}`} color="#FF4D8D" onPress={onGold} style={s.deal} />}
       </View>
     </Animated.View>
   );
