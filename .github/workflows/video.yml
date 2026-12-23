@@ -68,6 +68,9 @@ jobs:
       - name: Make the store copy
         run: |
           cd "$OUT"
+          # The simulator records no sound, and the store turns away a preview without a sound track.
+          ffmpeg -v error -y -ss 0.8 -i raw.mp4 -f lavfi -i anullsrc=r=44100:cl=stereo -t 29.5 -shortest -vf "fps=30,scale=886:-2,crop=886:1920,setsar=1" -c:v libx264 -profile:v high -level 4.0 -pix_fmt yuv420p -crf 16 -maxrate 12M -bufsize 24M -c:a aac -b:a 128k -movflags +faststart preview.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate:format=duration,size preview.mp4 | tee preview.txt
           ffprobe -v error -show_entries stream=width,height,nb_frames,avg_frame_rate:format=duration raw.mp4 | tee probe.txt
           ffmpeg -v error -y -i raw.mp4 -vf "fps=2,scale=220:-1,tile=10x7" -frames:v 1 sheet.png
           ffmpeg -v info -i raw.mp4 -vf mpdecimate=hi=200:lo=100:frac=0.02 -fps_mode vfr -f null - 2>&1 | grep -E 'frame=' | tail -1 | tee -a probe.txt
