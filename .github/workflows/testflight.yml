@@ -1,0 +1,106 @@
+name: TestFlight
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'assets/**', 'App.tsx', 'index.ts', 'app.json', 'metro.config.js', 'package.json', 'package-lock.json']
+  workflow_dispatch:
+    inputs:
+      # GitHub sometimes has no free Mac of one kind while another is idle.
+      mac:
+        type: choice
+        options: [xcode-27, macos-26, macos-26-intel, macos-15]
+        default: xcode-27
+permissions:
+  contents: read
+concurrency: testflight
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.23.2, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: node --test 'src/**/*.test.ts'
+  send:
+    needs: test
+    # Only this Mac has the iOS 27 SDK, which Apple asks for from April 2027.
+    runs-on: ${{ inputs.mac || 'xcode-27' }}
+    timeout-minutes: 150
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.23.2, cache: npm }
+      - run: npm ci
+      # Release candidates share the folder with the finished versions, and Apple may refuse them.
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | while read -r x; do readlink -f "$x"; done | grep -viE 'beta|candidate' | sort -uV | tail -1)" && xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+      - run: npx expo prebuild --platform ios
+      - name: Signing files
+        env:
+          P12: ${{ secrets.DIST_P12 }}
+          P12_PASSWORD: ${{ secrets.DIST_P12_PASSWORD }}
+          PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: |
+          umask 077
+          cd "$RUNNER_TEMP"
+          # A new keychain with a password cannot be unlocked on macOS 27 Macs. This one is deleted at the end.
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"; PASS=""
+          security create-keychain -p "$PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 7200 "$KEYCHAIN"
+          security unlock-keychain -p "$PASS" "$KEYCHAIN"
+          printf %s "$P12" | base64 --decode > dist.p12
+          security import dist.p12 -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASS" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          printf %s "$PROFILE" | base64 --decode > app.mobileprovision
+          security cms -D -i app.mobileprovision > profile.plist
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' profile.plist)
+          NAME=$(/usr/libexec/PlistBuddy -c 'Print Name' profile.plist)
+          TEAM=$(/usr/libexec/PlistBuddy -c 'Print TeamIdentifier:0' profile.plist)
+          for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$d"; cp app.mobileprovision "$d/$UUID.mobileprovision"
+          done
+          mkdir -p keys; printf '%s\n' "$ASC_KEY" > keys/AuthKey.p8
+          { echo "PROFILE_NAME=$NAME"; echo "TEAM=$TEAM"; } >> "$GITHUB_ENV"
+      - name: Archive
+        run: |
+          set -o pipefail
+          node -e "
+            const { ProvisioningProfile } = require('expo/config-plugins').IOSConfig;
+            ProvisioningProfile.setProvisioningProfileForPbxproj(process.cwd(), { profileName: process.env.PROFILE_NAME, appleTeamId: process.env.TEAM, buildConfiguration: 'Release' });
+          "
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $((100 + GITHUB_RUN_NUMBER))" ios/*/Info.plist
+          WS=$(ls -d ios/*.xcworkspace)
+          xcodebuild archive -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Release -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/app.xcarchive" COMPILER_INDEX_STORE_ENABLE=NO > xcode.log 2>&1 || { grep -E 'error:' xcode.log | head -30; tail -40 xcode.log; exit 1; }
+      - name: Export
+        run: |
+          cd "$RUNNER_TEMP"
+          cat > export.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>signingStyle</key><string>manual</string>
+          <key>teamID</key><string>$TEAM</string>
+          <key>manageAppVersionAndBuildNumber</key><false/>
+          <key>provisioningProfiles</key><dict><key>com.soggydog.app</key><string>$PROFILE_NAME</string></dict>
+          </dict></plist>
+          P
+          xcodebuild -exportArchive -archivePath app.xcarchive -exportOptionsPlist export.plist -exportPath out
+      - name: Upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cd "$RUNNER_TEMP"
+          mv keys/AuthKey.p8 "keys/AuthKey_$ASC_KEY_ID.p8"
+          API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/keys" xcrun altool --upload-app --type ios --file "$(ls out/*.ipa)" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          echo "Build $((100 + GITHUB_RUN_NUMBER)) uploaded" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove signing files
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
+          rm -rf "$RUNNER_TEMP"/keys "$RUNNER_TEMP"/dist.p12 "$RUNNER_TEMP"/app.mobileprovision
