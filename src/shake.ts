@@ -26,10 +26,7 @@ export function rub(s: Shake, x: number, ax: number, ay: number, t = s.now): boo
   s.aimX += (ax - s.aimX) * 0.12;
   s.aimY += (ay - s.aimY) * 0.12;
   const moved = x - s.edge;
-  if (s.dir === 0) {
-    if (Math.abs(moved) > MIN_STROKE) { s.dir = moved > 0 ? 1 : -1; s.edge = x; }
-    return false;
-  }
+  // Right after a touch dir is 0, so the first move counts too: many people swipe again and again instead of rubbing.
   if (moved * s.dir > 0) { s.edge = x; return false; }
   if (Math.abs(moved) < MIN_STROKE) return false;
   s.dir = moved > 0 ? 1 : -1;

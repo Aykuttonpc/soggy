@@ -76,3 +76,17 @@ test('every round can be won with a good rhythm and aim, and none by rubbing slo
     assert.ok(!passed(lazy.r, lazy.t), `round ${n} is won too easily`);
   }
 });
+
+test('separate swipes shake the dog too, and a tap does not', () => {
+  const s = newShake();
+  touch(s, 100);
+  assert.equal(rub(s, 108, 0, 0, 0), false);
+  let strokes = 0;
+  for (let i = 0; i < 8; i++) {
+    const right = i % 2 === 0;
+    touch(s, right ? 100 : 300);
+    for (let k = 1; k <= 5; k++) if (rub(s, right ? 100 + k * 40 : 300 - k * 40, 0, 0, i * 0.2 + k * 0.03)) strokes++;
+  }
+  assert.equal(strokes, 8);
+  assert.equal(feel(s.rate), 'good');
+});

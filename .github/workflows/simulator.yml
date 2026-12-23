@@ -69,7 +69,7 @@ jobs:
             [ -f "proof/$n.png" ] || find "$HOME/.maestro" . -path ./node_modules -prune -o -name "$n*.png" -print 2>/dev/null | head -1 | xargs -I{} cp {} "proof/$n.png"
           done
           # Tells a 3D scene that broke from one that was only slow.
-          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "Soggy" AND (messageType == error OR messageType == fault OR subsystem CONTAINS "react")' 2>&1 | tail -3000 > proof/device.txt || true
+          xcrun simctl spawn "$UDID" log show --info --last 15m --style compact --predicate 'process == "Soggy" AND (messageType == error OR messageType == fault OR subsystem CONTAINS "react")' 2>&1 | tail -3000 > proof/device.txt || true
           ls proof
           cat proof/maestro.txt
           exit $OK
