@@ -3,6 +3,9 @@ import { blob, makeDog, phong } from './dog.ts';
 import { makeDecor, themeOf } from './decor.ts';
 import { BACK, DOG, W, besideDog, land, stain, throwDrop, type Dirt, type Side, type Thing, type Things } from './room.ts';
 import type { Muck } from './rounds.ts';
+import type { Bit, Run } from './run.ts';
+import { makeTrack } from './track.ts';
+import { dogOf, muckOf, roomItemOf, type Look } from './shop.ts';
 
 const COLORS: Record<Muck, [string, string, string]> = {
   mud: ['#6B4226', '#8A5A33', '#543018'],
@@ -105,12 +108,14 @@ type Drop = { from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; s
 export type Events = { onLand: (on: Side | Thing | 'glass', big: boolean) => void };
 
 export function makeWorld(events: Events) {
-  const root = new THREE.Group(), camera = new THREE.PerspectiveCamera(60, 0.5, 0.6, 20);
+  const all = new THREE.Group(), root = new THREE.Group(), yard = new THREE.Group(), camera = new THREE.PerspectiveCamera(60, 0.5, 0.6, 20);
   const dog = makeDog();
-  root.add(dog.root, new THREE.HemisphereLight('#ffffff', '#cfc4bb', 2.1));
+  all.add(root, yard, dog.root, new THREE.HemisphereLight('#ffffff', '#cfc4bb', 2.1));
   const sun = new THREE.DirectionalLight('#fff4e2', 1.7);
   sun.position.set(1.6, 5, 4.5);
-  root.add(sun);
+  all.add(sun);
+  yard.visible = false;
+  const track = makeTrack(yard);
 
   const decor = makeDecor(root);
   const shade = (x: number, z: number, r: number, parent: THREE.Object3D = root) => {
@@ -122,7 +127,7 @@ export function makeWorld(events: Events) {
     parent.add(m);
     return m;
   };
-  const dogShade = shade(0, 0.1, 0.8);
+  const dogShade = shade(0, 0.1, 0.8, all);
 
   const cake = makeCake(), cat = makeCat();
   shade(0, 0, 0.34, cake); shade(0, 0, 0.46, cat.g);
@@ -162,7 +167,7 @@ export function makeWorld(events: Events) {
   const drops: Drop[] = [];
 
   camera.position.set(0, 2.35, 6.3);
-  root.add(camera);
+  all.add(camera);
   const lensMat = new THREE.MeshBasicMaterial({ color: '#6B4226', transparent: true, opacity: 0.93, depthTest: false, depthWrite: false });
   const lens = Array.from({ length: LENS }, () => {
     const m = new THREE.Mesh(shapes[0], lensMat);
@@ -177,7 +182,17 @@ export function makeWorld(events: Events) {
   let dirt: Dirt, things: Things = {};
   const hits: Record<Thing, number> = { cake: 0, cat: 0 };
   const jolt: Record<Thing, number> = { cake: 0, cat: 0 };
-  let slow = 0, kick = 0, leaving = -1, awake = false, clock = 0, aspect = 0.5;
+  let slow = 0, kick = 0, leaving = -1, awake = false, clock = 0, aspect = 0.5, raised = 0;
+
+  let inside = true, rest = 0;
+  const indoors = (on: boolean) => {
+    inside = on;
+    root.visible = on; yard.visible = !on;
+    dog.stand();
+    dog.root.visible = true; dogShade.visible = true;
+    dogShade.position.set(0, 0.03, 0.1); dogShade.scale.set(0.8, 0.6, 1);
+    api.fit(aspect);
+  };
 
   const splat = (on: Side, at: THREE.Vector3, r: number) => {
     const wall = on !== 'floor';
@@ -188,7 +203,7 @@ export function makeWorld(events: Events) {
     if (on === 'back') spot.z = BACK + lift; else if (on === 'floor') spot.y = lift; else spot.x = on === 'left' ? -W + lift : W - lift;
     const turn = new THREE.Quaternion().setFromAxisAngle(up, k === 2 ? 0 : Math.random() * 6.3);
     growing.push({ ink: k, i, at: spot, q: FACING[on].clone().multiply(turn), r, age: 0 });
-    inks[k].setColorAt(i, palette[Math.floor(Math.random() * 3)]);
+    inks[k].setColorAt(i, palette[Math.floor(Math.random() * palette.length)]);
     inks[k].instanceColor!.needsUpdate = true;
     inks[k].count = Math.min(SPLATS, used[k]);
     mat.compose(spot, q, sc.setScalar(0.0001));
@@ -220,16 +235,19 @@ export function makeWorld(events: Events) {
   };
 
   const api = {
-    root, camera, dog, hits,
+    root: all, camera, dog, hits,
     get dirt() { return dirt; },
-    begin(fresh: Dirt, next: Things, muck: Muck, n: number) {
-      decor.dress(themeOf(n, muck));
-      decor.clear((next.cake?.x ?? 0) < 0, (next.cat?.x ?? 0) < 0, (next.cat?.x ?? 0) > 0);
+    begin(fresh: Dirt, next: Things, muck: Muck, n: number, look: Look) {
+      indoors(true);
+      const mine = muckOf(look), room = roomItemOf(look), colors = mine.price ? mine.colors : COLORS[muck];
+      decor.dress(room.theme ?? themeOf(n, muck), room.prop);
+      decor.clear((next.cake?.x ?? 0) < 0, (next.cat?.x ?? 0) < 0, (next.cat?.x ?? 0) > 0, (next.cake?.x ?? 0) > 0);
       dirt = fresh; things = next;
-      palette = COLORS[muck].map((c) => new THREE.Color(c));
-      dog.paint(COLORS[muck][0]);
-      lensMat.color.set(COLORS[muck][0]);
-      muckMat.color.set(COLORS[muck][0]);
+      palette = colors.map((c) => new THREE.Color(c));
+      dog.paint(colors);
+      dog.wear(dogOf(look));
+      lensMat.color.set(colors[0]);
+      muckMat.color.set(colors[0]);
       drops.length = 0; growing.length = 0; order = 0;
       used.fill(0);
       inks.forEach((i) => { i.count = 0; });
@@ -246,6 +264,32 @@ export function makeWorld(events: Events) {
     },
     wake(on: boolean) { awake = on; cat.shut.visible = !on; cat.wide.visible = on; if (on) jolt.cat = 1.6; },
     leave() { if (leaving < 0) leaving = 0; },
+    startRun(muck: Muck, look: Look) {
+      const mine = muckOf(look), colors = mine.price ? mine.colors : COLORS[muck];
+      raised = 0; rest = 0;
+      indoors(false);
+      dog.paint(colors); dog.wear(dogOf(look));
+      lens.forEach((l) => { l.age = 9; l.m.visible = false; });
+      track.begin(colors);
+    },
+    splash(hit: 'mud' | 'bone' | 'bump' | 'wash', r: Run) { track.splash(hit, r.x, r.y); if (hit === 'bump' || hit === 'wash') kick = 0.6; },
+    running(dt: number, r: Run, bits: Bit[]) {
+      clock += dt;
+      track.update(dt, r, bits);
+      dog.gallop(dt, r.over ? 0 : r.fast * (r.trip > 0 ? 0.4 : 1), r.x, r.y, r.lane * 0.95 - r.x, r.trip, 0.1 + r.mud * 0.009);
+      dogShade.position.set(r.x, 0.03, 0.05);
+      const k = 1 - Math.min(0.5, r.y * 0.5);
+      dogShade.scale.set(0.5 * k, 0.42 * k, 1);
+      kick *= Math.exp(-dt * 6);
+      camera.position.set(r.x * 0.55 + Math.sin(clock * 55) * 0.05 * kick, 4.5 + r.y * 0.1, 4.7);
+      // The card takes the lower half at the end, so the dog moves up into view.
+      rest += ((r.over ? 1 : 0) - rest) * (1 - Math.exp(-dt * 5));
+      camera.lookAt(r.x * 0.45, 0.75 - rest * 3.4, -4.2);
+    },
+    /** Brings the dog back for a few more seconds of the same room. */
+    stay() { leaving = -1; dog.root.position.set(0, 0, 0); dogShade.visible = true; },
+    /** Moves the picture up, so the dog stands clear of a sheet over the lower part. */
+    lift(share: number) { raised = share; api.fit(aspect); },
     spray(count: number, aimX: number, aimY: number, big: boolean) {
       for (let i = 0; i < count && drops.length < DROPS; i++) {
         const d = throwDrop(aimX, aimY, Math.random), hit = land(d, things);
@@ -259,10 +303,19 @@ export function makeWorld(events: Events) {
     cheer() { decor.burst(100); },
     fit(a: number) {
       aspect = a;
+      camera.far = inside ? 20 : 70;
+      if (!inside) {
+        camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(0.35 / a, 0.5)));
+        camera.aspect = a;
+        camera.clearViewOffset();
+        camera.updateProjectionMatrix();
+        return;
+      }
       // The side walls must stay in the picture on any phone, so the width decides the view.
       const half = Math.max((W * 0.98) / (camera.position.z - 0.35), 0.52 * a);
       camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / a));
       camera.aspect = a;
+      if (raised) camera.setViewOffset(a, 1, 0, raised, a, 1); else camera.clearViewOffset();
       camera.updateProjectionMatrix();
     },
     update(real: number, pull: number, power: number, wet: number, daze: number) {
@@ -293,7 +346,7 @@ export function makeWorld(events: Events) {
         q.setFromUnitVectors(up, sc.subVectors(d.to, d.from).normalize());
         mat.compose(p, q, sc.set(d.size * 0.8, d.size * 0.8, d.size * 1.5));
         flyer.setMatrixAt(shown, mat);
-        flyer.setColorAt(shown, palette[shown % 3]);
+        flyer.setColorAt(shown, palette[shown % palette.length]);
         shown++;
       }
       flyer.count = shown;

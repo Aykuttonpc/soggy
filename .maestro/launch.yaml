@@ -14,3 +14,15 @@ appId: com.soggydog.app
 - tapOn: "(?s).*(TRY AGAIN|NEXT ROOM).*"
 - extendedWaitUntil: { notVisible: "(?s).*(TRY AGAIN|NEXT ROOM).*", timeout: 30000 }
 - takeScreenshot: 4-next
+- extendedWaitUntil: { visible: "MUD RUN", timeout: 30000 }
+- tapOn: "SHOP"
+- extendedWaitUntil: { visible: "ROOMS", timeout: 30000 }
+- takeScreenshot: 5-shop
+- tapOn: "Close shop"
+- extendedWaitUntil: { visible: "MUD RUN", timeout: 30000 }
+- tapOn: "MUD RUN"
+- swipe: { start: "30%, 60%", end: "70%, 60%", duration: 150 }
+- takeScreenshot: 6-run
+- swipe: { start: "50%, 70%", end: "50%, 40%", duration: 150 }
+- extendedWaitUntil: { visible: "(?s).*GO SHAKE!.*", timeout: 90000 }
+- takeScreenshot: 7-home

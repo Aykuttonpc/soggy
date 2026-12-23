@@ -65,7 +65,7 @@ jobs:
           "$HOME/.maestro/bin/maestro" test .maestro/launch.yaml > proof/maestro.txt 2>&1 || OK=1
           xcrun simctl io "$UDID" screenshot proof/last.png || true
           # Maestro keeps its screenshots in a folder of its own on some versions.
-          for n in 1-room 2-shake 3-result 4-next; do
+          for n in 1-room 2-shake 3-result 4-next 5-shop 6-run 7-home; do
             [ -f "proof/$n.png" ] || find "$HOME/.maestro" . -path ./node_modules -prune -o -name "$n*.png" -print 2>/dev/null | head -1 | xargs -I{} cp {} "proof/$n.png"
           done
           # Tells a 3D scene that broke from one that was only slow.

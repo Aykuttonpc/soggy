@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { blob, phong } from './dog.ts';
 import { BACK, W } from './room.ts';
 import type { Muck } from './rounds.ts';
+import type { Prop, Theme } from './shop.ts';
 
-type Theme = { rays: [string, string]; side: [string, string]; floor: [string, string]; trim: string; rug: [string, string]; pop: string };
 // The walls that count for the score stay pale, so every muck shows on them.
 const THEMES: Theme[] = [
   { rays: ['#FFF6D2', '#FFE491'], side: ['#FFC2DA', '#FFD5E6'], floor: ['#4CC9EE', '#8FE2FA'], trim: '#FF5C9A', rug: ['#FF5C9A', '#FFE05C'], pop: '#7C5CFF' },
@@ -112,6 +112,86 @@ export function makeDecor(root: THREE.Group) {
   bowl.position.set(0.88, 0, 0.98);
   root.add(bowl);
 
+  // Each bought room brings a pair of things for the two back corners.
+  const props = {} as Record<Prop, [THREE.Group, THREE.Group]>;
+  const pair = (name: Prop, build: (g: THREE.Group, s: number) => void) => {
+    props[name] = [-1, 1].map((s) => {
+      const g = new THREE.Group();
+      g.position.set(s * 1.1, 0, -1.08);
+      build(g, s);
+      root.add(g);
+      return g;
+    }) as [THREE.Group, THREE.Group];
+  };
+  const pole = (g: THREE.Object3D, mat: THREE.Material, r: number, h: number, y: number, top = r) => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(top, r, h, 24), mat);
+    p.position.y = y;
+    g.add(p);
+    return p;
+  };
+  const red = phong('#FF4D5E', 60, '#886666'), blue = phong('#2FA8F0', 60, '#668899'), dark = phong('#2A2347', 30), stone = phong('#D9DEEC', 40), wood = phong('#A86B3C'), orange = phong('#FF8A1F', 40), glow = new THREE.MeshBasicMaterial({ color: '#FFE45C' });
+  pair('lollipops', (g, s) => {
+    for (const [x, h, r, mat] of [[0, 1.25, 0.3, s < 0 ? red : blue], [-s * 0.28, 0.72, 0.2, s < 0 ? gold : trimmed]] as const) {
+      const p = pole(g, white, 0.03, h, h / 2);
+      p.position.x = x;
+      blob(g, mat, x, h + r * 0.7, 0, r, r, 0.08);
+      for (const k of [0.72, 0.4]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r * k, 0.025, 8, 30), white);
+        ring.position.set(x, h + r * 0.7, 0.06);
+        g.add(ring);
+      }
+    }
+  });
+  pair('beach', (g, s) => {
+    if (s < 0) {
+      for (let i = 0; i < 6; i++) blob(g, wood, Math.sin(i * 0.3) * 0.12, 0.12 + i * 0.24, 0, 0.085, 0.14, 0.085);
+      for (let i = 0; i < 7; i++) { const a = i * 0.9, b = blob(g, leaf, 0.12 + Math.cos(a) * 0.26, 1.5 - (i % 2) * 0.05, Math.sin(a) * 0.26, 0.32, 0.035, 0.09); b.rotation.set(0, -a, -0.35); }
+      for (const x of [0.06, 0.2]) blob(g, wood, x, 1.38, 0.1, 0.065);
+    } else {
+      pole(g, white, 0.025, 1.5, 0.75).rotation.z = 0.12;
+      const top = new THREE.Group();
+      top.position.set(-0.09, 1.42, 0); top.rotation.z = 0.12;
+      for (let i = 0; i < 8; i++) top.add(new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.28, 6, 1, false, i * Math.PI / 4, Math.PI / 4), i % 2 ? white : red));
+      g.add(top);
+    }
+  });
+  pair('moon', (g, s) => {
+    if (s < 0) {
+      pole(g, stone, 0.17, 0.7, 0.6);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.32, 24), red);
+      nose.position.y = 1.11; g.add(nose);
+      blob(g, blue, 0, 0.74, 0.15, 0.085, 0.085, 0.04);
+      for (const a of [0.6, 2.54, 4.71]) { const fin = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.34, 4), red); fin.position.set(Math.cos(a) * 0.19, 0.28, Math.sin(a) * 0.19); g.add(fin); }
+      blob(g, glow, 0, 0.17, 0, 0.09, 0.15, 0.09);
+    } else {
+      blob(g, orange, 0, 1.35, 0, 0.27);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035, 8, 40), glow);
+      ring.position.y = 1.35; ring.rotation.set(1.25, 0.3, 0); g.add(ring);
+      for (const [x, r] of [[-0.12, 0.2], [0.18, 0.14]]) blob(g, stone, x, r * 0.5, 0.05, r, r * 0.8, r);
+    }
+  });
+  pair('palace', (g) => {
+    pole(g, gold, 0.25, 0.14, 0.07); pole(g, white, 0.15, 1.6, 0.94, 0.13); pole(g, gold, 0.16, 0.1, 1.78, 0.24);
+    blob(g, trimmed, 0, 2, 0, 0.17);
+    for (const y of [0.45, 0.95, 1.45]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.02, 8, 28), gold); ring.position.y = y; ring.rotation.x = Math.PI / 2; g.add(ring); }
+  });
+  pair('spooky', (g, s) => {
+    const face = (x: number, y: number, k: number) => {
+      for (const e of [-1, 0, 1]) blob(g, orange, x + e * 0.12 * k, y, 0, 0.19 * k, 0.21 * k, 0.2 * k);
+      pole(g, leaf, 0.03 * k, 0.12 * k, y + 0.24 * k).position.x = x;
+      for (const e of [-1, 1]) blob(g, glow, x + e * 0.1 * k, y + 0.05 * k, 0.19 * k, 0.05 * k, 0.05 * k, 0.03);
+      blob(g, glow, x, y - 0.08 * k, 0.19 * k, 0.11 * k, 0.03 * k, 0.03);
+    };
+    if (s < 0) { face(0, 0.27, 1.25); face(0.06, 0.74, 0.8); }
+    else {
+      blob(g, white, 0, 1.25, 0, 0.23, 0.27, 0.18); blob(g, white, 0, 0.98, 0, 0.21, 0.26, 0.15);
+      for (const x of [-0.14, 0, 0.14]) blob(g, white, x, 0.78, 0, 0.075, 0.1, 0.09);
+      for (const x of [-0.08, 0.08]) blob(g, dark, x, 1.3, 0.17, 0.035, 0.055, 0.02);
+      blob(g, dark, 0, 1.17, 0.18, 0.035, 0.045, 0.02);
+    }
+  });
+  let own: Prop | undefined;
+
   const bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.075, 0.05, 0.008), new THREE.MeshBasicMaterial(), CONFETTI);
   bits.frustumCulled = false;
   bits.count = 0;
@@ -122,14 +202,18 @@ export function makeDecor(root: THREE.Group) {
   let turn = 0, shock = 0, clock = 0;
 
   return {
-    dress(t: Theme) {
+    dress(t: Theme, prop?: Prop) {
+      own = prop;
       m.ray0.color.set(t.rays[0]); m.ray1.color.set(t.rays[1]); m.side0.color.set(t.side[0]); m.side1.color.set(t.side[1]);
       m.floor0.color.set(t.floor[0]); m.floor1.color.set(t.floor[1]); m.trim.color.set(t.trim); m.rug0.color.set(t.rug[0]); m.rug1.color.set(t.rug[1]);
       m.popFlat.color.set(t.pop); pop.color.set(t.pop); trimmed.color.set(t.trim); shadeMesh.material.color.set(t.pop);
       fly.length = 0;
     },
     /** The cake and the cat take the place of whatever stands there. */
-    clear(noPlant: boolean, noBall: boolean, noBowl: boolean) { plant.visible = !noPlant; ball.visible = !noBall; bowl.visible = !noBowl; },
+    clear(noPlant: boolean, noBall: boolean, noBowl: boolean, noRight: boolean) {
+      plant.visible = !noPlant && !own; ball.visible = !noBall; bowl.visible = !noBowl;
+      for (const [name, [l, r]] of Object.entries(props)) { l.visible = name === own && !noPlant; r.visible = name === own && !noRight; }
+    },
     burst(count: number) {
       shock = 1;
       for (let i = 0; i < count && fly.length < CONFETTI; i++) {
@@ -145,6 +229,7 @@ export function makeDecor(root: THREE.Group) {
       lamp.rotation.z = Math.sin(clock * 3.2) * (0.05 + power * 0.1 + shock * 0.35);
       flags.forEach((f, i) => { f.rotation.x = Math.sin(clock * 5 + i) * (0.12 + power * 0.35 + shock * 0.6); });
       plant.rotation.z = Math.sin(clock * 17) * (power * 0.035 + shock * 0.12);
+      if (own) for (const g of props[own]) g.rotation.z = Math.sin(clock * 15 + g.position.x) * (power * 0.03 + shock * 0.1);
       const hop = Math.abs(Math.sin(clock * 9)) * (power * 0.12 + shock * 0.5);
       ball.position.set(-0.9, 0.17 + hop, 0.95);
       ball.rotation.set(0.5, clock * (0.4 + power * 4), 0.4);
