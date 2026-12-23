@@ -28,3 +28,13 @@ appId: com.soggydog.app
 - swipe: { start: "50%, 70%", end: "50%, 40%", duration: 150 }
 - extendedWaitUntil: { visible: "(?s).*GO SHAKE!.*", timeout: 180000 }
 - takeScreenshot: 7-home
+- tapOn: "GO SHAKE!"
+- extendedWaitUntil: { visible: "SALON", timeout: 30000 }
+- tapOn: "SALON"
+- extendedWaitUntil: { visible: "Bubble tub.*", timeout: 30000 }
+- waitForAnimationToEnd: { timeout: 6000 }
+- tapOn: { point: "24%, 45%" }
+- takeScreenshot: 8-salon
+- tapOn: "Back to the room"
+- extendedWaitUntil: { visible: "MUD RUN", timeout: 30000 }
+- takeScreenshot: 9-back

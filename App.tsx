@@ -5,15 +5,17 @@ import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, Dimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { AdBreak, SHEET, SaleBox, ShopSheet, type Sale, type Tab } from './src/Shop';
+import { Earnings, PlusOne, SALON_SHEET, SalonSheet, canGrow, type Plus } from './src/SalonSheet';
+import { AWAY_S, GOLD, VIDEO_RUSH_S, WIN_RUSH_S, addRush, rushLeft, scrubPay, settle, short } from './src/idle';
 import { covered, newDirt } from './src/room';
 import { course, extraOf, jump, newRun, runBefore, steer, stepRun, type Bit, type Run } from './src/run';
 import { ROUND_S, passed, reached, roundOf, thingsOf, woke, wording, type Tally } from './src/rounds';
 import { NATURAL, feel, newShake, rub, step, touch, type Feel, type Shake } from './src/shake';
-import { CLUB, EXTRA_S, FREE_TREATS, NO_ADS, adDue, buyWithTreats, itemOf, newWallet, payFor, readWallet, unlock, watchFor, wear, type Look, type Shelf, type Wallet } from './src/shop';
+import { CLUB, EXTRA_S, NO_ADS, adDue, buyWithTreats, dogsOwned, freeTreats, growStation, hireHelp, itemOf, newWallet, payFor, readWallet, unlock, watchFor, wear, type Look, type Shelf, type Wallet } from './src/shop';
 import { play, setSound, startSound } from './src/sound';
 import { Bone, Btn, Film, INK, Outlined, font } from './src/ui';
 import { drew, due, hurry, newPace, shouldWait } from './src/pace';
@@ -35,10 +37,10 @@ type Phase = 'ready' | 'play' | 'done' | 'run' | 'home';
 type Hud = { rate: number; feel: Feel; charge: number; left: number; got: number; mess: number };
 type Result = { mess: number; got: number; won: boolean; near: boolean; woken: boolean; best: boolean; pay: number };
 type RunHud = { far: number; mud: number; bones: number };
-type Home = { mud: number; bones: number; extra: number };
+type Home = { mud: number; bones: number; extra: number; rush: number };
 type Ad = { reward: string | null; then: () => void };
-type Game = { phase: Phase; shake: Shake; tally: Tally; left: number; owed: number; pull: number; mid: number; down: boolean; tock: number; hud: number; total: number; more: boolean; show: number; shop: boolean; muddy: boolean; run: Run | null; bits: Bit[]; from: { x: number; y: number } };
-const newGame = (extra = 0): Game => ({ phase: 'ready', shake: newShake(), tally: { dirt: newDirt(), cake: 0, cat: 0, blasts: 0 }, left: ROUND_S + extra, total: ROUND_S + extra, owed: 0, pull: 0, mid: 0, down: false, tock: 5, hud: 0, more: false, show: 0, shop: false, muddy: false, run: null, bits: [], from: { x: 0, y: 0 } });
+type Game = { phase: Phase; shake: Shake; tally: Tally; left: number; owed: number; pull: number; mid: number; down: boolean; tock: number; hud: number; total: number; more: boolean; show: number; shop: boolean; salon: boolean; muddy: boolean; run: Run | null; bits: Bit[]; from: { x: number; y: number } };
+const newGame = (extra = 0): Game => ({ phase: 'ready', shake: newShake(), tally: { dirt: newDirt(), cake: 0, cat: 0, blasts: 0 }, left: ROUND_S + extra, total: ROUND_S + extra, owed: 0, pull: 0, mid: 0, down: false, tock: 5, hud: 0, more: false, show: 0, shop: false, salon: false, muddy: false, run: null, bits: [], from: { x: 0, y: 0 } });
 
 export default function App() {
   useFonts(WEB_FONTS);
@@ -46,12 +48,12 @@ export default function App() {
 }
 
 function Loop({ world, onFrame }: { world: World; onFrame: (dt: number) => void }) {
-  const pace = useRef(newPace()), place = useRef(world.inside);
+  const pace = useRef(newPace()), place = useRef(world.place);
   useFrame(({ gl, scene, size }, dt) => {
     if (Math.abs(world.camera.aspect - size.width / size.height) > 0.001) world.fit(size.width / size.height);
     onFrame(Math.min(dt, 0.1));
     const began = performance.now(), p = pace.current;
-    if (place.current !== world.inside) { place.current = world.inside; hurry(p); }
+    if (place.current !== world.place) { place.current = world.place; hurry(p); }
     if (!due(p, began)) return;
     const wait = shouldWait(p);
     gl.render(scene, world.camera);
@@ -84,7 +86,12 @@ function Play() {
   const [runHud, setRunHud] = useState<RunHud>({ far: 0, mud: 0, bones: 0 });
   const [home, setHome] = useState<Home | null>(null);
   const [doubled, setDoubled] = useState(false);
-  const purse = useRef(wallet);
+  const [salon, setSalon] = useState(false);
+  const [plus, setPlus] = useState<Plus[]>([]);
+  const [rubbed, setRubbed] = useState(false);
+  const combo = useRef({ n: 0, at: 0 });
+  const [back, setBack] = useState(0);
+  const purse = useRef(wallet), saved = useRef(false), spare = useRef(0);
   const best = useRef(0);
   const g = useRef<Game>(newGame());
   const at = useRef(0);
@@ -104,15 +111,23 @@ function Play() {
         }
       } else if (on !== 'glass') play('splat', big ? 0.75 : 0.4);
     },
+    onClean(i, taps) {
+      if (taps < 3) return;
+      const w = purse.current, n = scrubPay(w.salon, i, dogsOwned(w)), spot = world.above(i), { width: across, height: tall } = Dimensions.get('window');
+      hold({ ...w, treats: w.treats + n });
+      play('tick', 0.8); buzz('light');
+      setPlus((list) => [...list.slice(-5), { id: Date.now() + i, x: ((spot.x + 1) / 2) * across, y: ((1 - spot.y) / 2) * tall, n }]);
+    },
   }), []);
 
   const say = (text: string) => setShout({ text, id: Date.now() });
-  const keep = (w: Wallet) => { purse.current = w; setWallet(w); AsyncStorage.setItem(WALLET_KEY, JSON.stringify(w)).catch(() => {}); };
+  const hold = (w: Wallet) => { purse.current = w; setWallet(w); };
+  const keep = (w: Wallet) => { hold(w); AsyncStorage.setItem(WALLET_KEY, JSON.stringify(w)).catch(() => {}); };
   const earn = (treats: number) => keep({ ...purse.current, treats: purse.current.treats + treats });
   /** Club members get the reward without the video. */
   const reward = (text: string, then: () => void) => { if (purse.current.club) then(); else setAd({ reward: text, then }); };
   const load = (i: number, extra = 0) => {
-    at.current = i;
+    at.current = i; spare.current = extra;
     g.current = newGame(extra);
     world.begin(g.current.tally.dirt, thingsOf(roundOf(i)), roundOf(i).muck, i, purse.current.look);
     setN(i); setPhase('ready'); setResult(null); setShout(null); setHome(null); setDoubled(false);
@@ -144,7 +159,28 @@ function Play() {
     setShop(tab);
     tryOn(tab === 'more' ? 'dog' : tab, purse.current.look[tab === 'more' ? 'dog' : tab]);
   };
-  const closeShop = () => { setShop(null); world.lift(0); load(at.current); };
+  const closeShop = () => { setShop(null); world.lift(0); load(at.current, spare.current); };
+  const syncSalon = () => { const w = purse.current.salon; world.syncSalon(w.levels, w.help, rushLeft(w, Date.now()) > 0); };
+  const openSalon = () => {
+    if (g.current.phase === 'done') load(result?.won ? at.current + 1 : at.current);
+    g.current = { ...newGame(), salon: true };
+    // The dogs stand halfway between the top row and the sheet.
+    world.lift((SALON_SHEET + inset.bottom - inset.top - 120) / 2 / height);
+    world.openSalon(); syncSalon();
+    setSalon(true); setPlus([]); setShout(null);
+    play('bark');
+  };
+  const closeSalon = () => { setSalon(false); world.lift(0); load(at.current, spare.current); };
+  const grow = (i: number) => {
+    const w = growStation(purse.current, i);
+    if (!w) return false;
+    const first = !purse.current.salon.levels[i];
+    keep(w); syncSalon();
+    if (first) { play('win'); buzz('good'); } else { play('cake', 0.7); buzz('light'); }
+    return true;
+  };
+  const hire = () => { const w = hireHelp(purse.current); if (!w) return; keep(w); syncSalon(); play('meow'); buzz('good'); };
+  const rush = (sec: number) => keep({ ...purse.current, salon: addRush(purse.current.salon, Date.now(), sec) });
   const got = (w: Wallet, shelf: Shelf, id: string) => { keep(w); tryOn(shelf, id); play('win'); buzz('good'); world.cheer(); };
   const sell = (name: string, usd: string, what: string, give: () => void) => setSale({ name, usd, what, give: () => { setSale(null); give(); } });
   useMemo(() => world.begin(g.current.tally.dirt, thingsOf(roundOf(0)), roundOf(0).muck, 0, purse.current.look), []);
@@ -154,15 +190,25 @@ function Play() {
       const [i, b] = (raw ?? '').split(',').map(Number);
       if (b > 0) best.current = b;
       // Treats earned before the save arrived must not be lost.
-      const saved = readWallet(money);
-      purse.current = { ...saved, treats: saved.treats + purse.current.treats };
+      const stored = readWallet(money);
+      purse.current = { ...stored, treats: stored.treats + purse.current.treats };
       setWallet(purse.current);
-      if (g.current.phase === 'ready' && !g.current.shop) load(i > 0 ? i : 0);
+      saved.current = true;
+      if (g.current.phase === 'ready' && !g.current.shop && !g.current.salon) load(i > 0 ? i : 0);
     }).catch(() => {});
     AsyncStorage.getItem(SOUND_KEY).then((v) => { if (v === 'off') { setSoundOn(false); setSound(false); } }).catch(() => {});
+    // Until the save arrives there is no telling how long the salon was left alone.
+    let beat = 0;
+    const work = setInterval(() => {
+      if (!saved.current) return;
+      const w = purse.current, r = settle(w.salon, Date.now(), dogsOwned(w)), next = { ...w, treats: w.treats + r.earned, salon: r.salon }, long = r.away >= AWAY_S;
+      if (++beat % 10 === 0 || long) keep(next); else hold(next);
+      if (long && r.earned) setBack((n) => n + r.earned);
+      if (g.current.salon) syncSalon();
+    }, 1000);
     // Sound waits until the first picture is up, so it can't hold the launch.
     const timer = setTimeout(startSound, 900);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); clearInterval(work); };
   }, []);
 
   const end = () => {
@@ -176,6 +222,7 @@ function Play() {
     AsyncStorage.setItem(SAVE_KEY, `${won ? at.current + 1 : at.current},${best.current}`).catch(() => {});
     const pay = payFor(won, mess);
     keep({ ...purse.current, treats: purse.current.treats + pay, rooms: purse.current.rooms + (won ? 1 : 0) });
+    if (won) rush(WIN_RUSH_S);
     setPhase('done');
     const id = at.current;
     setTimeout(() => {
@@ -208,27 +255,30 @@ function Play() {
     if (now.hud > 0.08) { now.hud = 0; setRunHud({ far: Math.min(1, run.z / run.long), mud: run.mud, bones: run.bones }); }
     if (run.over && now.phase === 'run') {
       now.phase = 'home';
+      const more = Math.round(run.mud * 1.8);
       if (run.bones) earn(run.bones);
+      if (more) rush(more);
       play('win'); buzz('good');
-      setHome({ mud: Math.round(run.mud), bones: run.bones, extra: extraOf(run.mud) });
+      setHome({ mud: Math.round(run.mud), bones: run.bones, extra: extraOf(run.mud), rush: more });
       setPhase('home');
     }
   };
 
   const frame = (dt: number) => {
     if (g.current.run) { running(g.current, g.current.run, dt); return; }
+    if (g.current.salon) { world.tending(dt); return; }
     const now = g.current, s = now.shake, playing = now.phase === 'play';
     if (playing) {
       if (step(s, dt, seconds())) {
         now.tally.blasts++;
-        world.spray(70, s.aimX, s.aimY, true);
+        world.spray(90, s.aimX, s.aimY, true, 0.8);
         world.mega();
         play('mega'); buzz('heavy');
         say(['MEGA SHAKE!', 'SPLOOOSH!', 'SO SOGGY!'][now.tally.blasts % 3]);
       }
       now.owed += s.power * s.power * 34 * dt;
       const whole = Math.floor(now.owed);
-      if (whole) { now.owed -= whole; world.spray(whole, s.aimX, s.aimY, false); }
+      if (whole) { now.owed -= whole; world.spray(whole, s.aimX, s.aimY, false, feel(s.rate) === 'good' ? 0.45 : 0); }
       now.left -= dt;
       if (now.left <= now.tock && now.tock > 0) { now.tock--; play('tick'); }
       if (now.left <= 0) end();
@@ -248,7 +298,18 @@ function Play() {
     const { pageX: x, pageY: y } = e.nativeEvent;
     return { x, ax: Math.max(-1, Math.min(1, (x / width - 0.5) * 2.6)), ay: Math.max(-1, Math.min(1, (0.55 - y / height) * 2.8)) };
   };
+  /** A tap washes a little; so does every stretch of rubbing. */
+  const scrub = (e: GestureResponderEvent) => {
+    const { pageX: x, pageY: y } = e.nativeEvent, i = world.stationAt((x / width) * 2 - 1, 1 - (y / height) * 2);
+    g.current.from = { x, y };
+    if (i < 0 || !world.scrub(i)) return;
+    setRubbed(true); play('flap', 0.6); buzz('light');
+    const c = combo.current, now = Date.now();
+    c.n = now - c.at < 1200 ? c.n + 1 : 1; c.at = now;
+    if (c.n % 5 === 0) { world.party(i); say(`COMBO x${c.n}`); play('cake', 0.7); buzz('good'); }
+  };
   const press = (e: GestureResponderEvent) => {
+    if (g.current.salon) { scrub(e); return; }
     const now = g.current, { x } = aim(e);
     now.down = true; now.mid = x;
     now.from = { x, y: e.nativeEvent.pageY };
@@ -256,6 +317,7 @@ function Play() {
   };
   const drag = (e: GestureResponderEvent) => {
     const now = g.current;
+    if (now.salon) { if (Math.hypot(e.nativeEvent.pageX - now.from.x, e.nativeEvent.pageY - now.from.y) > 45) scrub(e); return; }
     if (now.run) {
       const dx = e.nativeEvent.pageX - now.from.x, dy = e.nativeEvent.pageY - now.from.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 30) return;
@@ -288,7 +350,7 @@ function Play() {
       <View style={StyleSheet.absoluteFill} testID="pad" onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
         onResponderGrant={press} onResponderMove={drag} onResponderRelease={release} onResponderTerminate={release} />
 
-      {!shop && (
+      {!shop && !salon && (
         <View pointerEvents="box-none" style={[s.top, { paddingTop: inset.top + 8 }]}>
           <View style={s.row} pointerEvents="box-none">
             <View style={[s.pill, outside && { backgroundColor: '#FF8A2B' }]}><Text style={s.pillText}>{outside ? 'MUD RUN' : `ROOM ${n + 1}`}</Text></View>
@@ -307,8 +369,12 @@ function Play() {
           )}
           {phase === 'ready' && (
             <View style={s.doors} pointerEvents="box-none">
-              <Btn small label="SHOP" color="#FF4D8D" onPress={() => openShop('dog')} />
-              <Btn small label="MUD RUN" color="#FF8A2B" onPress={() => startRun(at.current)} />
+              <Btn small label="SHOP" color="#FF4D8D" onPress={() => openShop('dog')} style={s.door} />
+              <View style={{ flex: 1 }}>
+                <Btn small label="SALON" color="#7C5CFF" onPress={openSalon} style={{ paddingHorizontal: 8 }} />
+                {canGrow(wallet) && <View pointerEvents="none" style={s.dot}><Text style={s.dotText}>!</Text></View>}
+              </View>
+              <Btn small label="MUD RUN" color="#FF8A2B" onPress={() => startRun(at.current)} style={s.door} />
             </View>
           )}
           {phase === 'run' && (
@@ -320,14 +386,14 @@ function Play() {
         </View>
       )}
 
-      {shout && (phase === 'play' || phase === 'run') && <Shout key={shout.id} text={shout.text} />}
-      {phase === 'ready' && !shop && <Hint bottom={inset.bottom + 40} />}
+      {shout && (phase === 'play' || phase === 'run' || salon) && <Shout key={shout.id} text={shout.text} hue={shout.id} low={salon} />}
+      {phase === 'ready' && !shop && !salon && <Hint bottom={inset.bottom + 40} />}
       {phase === 'run' && runHud.far < 0.12 && <View pointerEvents="none" style={[s.hint, { bottom: inset.bottom + 40 }]}><Outlined text={'SWIPE TO CHANGE LANES\nSWIPE UP TO JUMP'} style={s.hintText} /></View>}
       {phase === 'play' && <Meter hud={hud} bottom={inset.bottom + 26} />}
       {result && (
         <Card result={result} unit={unit} need={round.goal.need} bottom={inset.bottom + 22} onNext={() => (result.won ? next() : load(n))} onAgain={() => load(n)}
           onDouble={doubled ? null : () => reward(`+${result.pay} treats`, () => { earn(result.pay); setDoubled(true); play('win'); })}
-          onMore={result.won || result.woken || g.current.more ? null : () => reward(`+${EXTRA_S} seconds`, more)} onShop={() => openShop('dog')} />
+          onMore={result.won || result.woken || g.current.more ? null : () => reward(`+${EXTRA_S} seconds`, more)} onShop={() => openShop('dog')} onSalon={openSalon} />
       )}
       {home && (
         <Sheet bottom={inset.bottom + 22}>
@@ -335,9 +401,27 @@ function Play() {
           <Text style={s.big}>+{home.extra} s</Text>
           <Text style={s.small}>more time to shake in the next room</Text>
           <Pay treats={doubled ? home.bones * 2 : home.bones} />
+          {home.rush > 0 && <Text style={s.rush}>{`Salon earns double for ${spell(home.rush)}`}</Text>}
           <Btn label="GO SHAKE!" onPress={() => load(at.current, home.extra)} style={s.wide} />
           {!doubled && home.bones > 0 && <Btn small label="DOUBLE TREATS" color="#7C5CFF" icon={<Film />} onPress={() => reward(`+${home.bones} treats`, () => { earn(home.bones); setDoubled(true); play('win'); })} style={s.wide} />}
         </Sheet>
+      )}
+
+      {salon && (
+        <>
+          <View pointerEvents="box-none" style={[s.top, { paddingTop: inset.top + 8 }]}>
+            <View style={[s.row, { justifyContent: 'space-between' }]} pointerEvents="box-none">
+              <Btn small label="PLAY" name="Back to the room" onPress={closeSalon} style={{ height: 40 }} />
+              <Purse treats={wallet.treats} />
+            </View>
+            <Earnings wallet={wallet} now={Date.now()} />
+          </View>
+          {plus.map((p) => <PlusOne key={p.id} p={p} onEnd={() => setPlus((list) => list.filter((q) => q.id !== p.id))} />)}
+          {!rubbed && <View pointerEvents="none" style={[s.hint, { bottom: SALON_SHEET + inset.bottom + 6 }]}><Outlined text="TAP THE DOGS TO WASH FASTER" style={{ ...s.hintText, fontSize: 17 }} /></View>}
+          <SalonSheet wallet={wallet} bottom={inset.bottom} onGrow={grow} onHelp={hire}
+            onRush={() => reward('Salon x2 for 10 minutes', () => { rush(VIDEO_RUSH_S); syncSalon(); play('win'); })}
+            onGold={() => sell(GOLD.name, GOLD.usd, 'The salon earns double, forever.', () => { keep({ ...purse.current, salon: { ...purse.current.salon, gold: true } }); play('win'); buzz('good'); })} />
+        </>
       )}
 
       {shop && (
@@ -350,8 +434,19 @@ function Play() {
             onSale={(shelf, id) => { const i = itemOf(shelf, id); if (i.price && 'usd' in i.price) sell(i.name, i.price.usd, 'Yours forever.', () => got(unlock(purse.current, shelf, id), shelf, id)); }}
             onClub={() => sell(CLUB.name, `${CLUB.usd} a ${CLUB.per}`, 'Every dog, muck and room. No ads.', () => { keep({ ...purse.current, club: true }); play('win'); world.cheer(); })}
             onNoAds={() => sell(NO_ADS.name, NO_ADS.usd, 'No more ads between rooms.', () => { keep({ ...purse.current, noAds: true }); play('win'); })}
-            onFree={() => reward(`+${FREE_TREATS} treats`, () => { earn(FREE_TREATS); play('win'); })} />
+            onFree={() => { const n = freeTreats(purse.current); reward(`+${short(n)} treats`, () => { earn(n); play('win'); }); }} />
         </>
+      )}
+      {back > 0 && phase === 'ready' && !shop && !ad && !sale && (
+        <View style={s.veil}>
+          <Sheet bottom={inset.bottom + 22}>
+            <Text style={s.cardTitle}>Welcome back!</Text>
+            <Text style={s.small}>While you were away, your salon made</Text>
+            <View style={[s.pay, { marginVertical: 8 }]}><Bone size={44} /><Text style={[s.big, { fontSize: 54, lineHeight: 60, color: '#C98200' }]}>{short(back)}</Text></View>
+            <Btn label="COLLECT" onPress={() => { setBack(0); play('win'); }} style={s.wide} />
+            <Btn small label="DOUBLE IT" color="#7C5CFF" icon={<Film />} onPress={() => { const n = back; reward(`+${short(n)} treats`, () => { earn(n); setBack(0); play('win'); }); }} style={s.wide} />
+          </Sheet>
+        </View>
       )}
       {sale && <SaleBox sale={sale} onNo={() => setSale(null)} />}
       {ad && <AdBreak reward={ad.reward} onDone={() => { setAd(null); ad.then(); }} />}
@@ -359,13 +454,20 @@ function Play() {
   );
 }
 
-function Shout({ text }: { text: string }) {
+const spell = (sec: number) => (sec >= 90 ? `${Math.round(sec / 60)} minutes` : `${sec} seconds`);
+
+const NEON = ['#FF2E88', '#FF7A1A', '#8B3DFF', '#1E8BFF', '#12B85A'];
+function Shout({ text, hue, low }: { text: string; hue: number; low: boolean }) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.timing(v, { toValue: 1, duration: 1100, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start(); }, []);
+  const color = NEON[hue % NEON.length];
   return (
-    <Animated.View pointerEvents="none" style={[s.shout, { opacity: v.interpolate({ inputRange: [0, 0.08, 0.7, 1], outputRange: [0, 1, 1, 0] }), transform: [{ rotate: '-5deg' }, { scale: v.interpolate({ inputRange: [0, 0.18, 0.3, 1], outputRange: [0.3, 1.25, 1, 1.08] }) }] }]}>
-      <Outlined text={text} style={s.shoutText} />
+    <>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 12, borderRadius: 44, borderColor: color, opacity: v.interpolate({ inputRange: [0, 0.1, 0.8], outputRange: [0, 0.9, 0], extrapolate: 'clamp' }) }]} />
+    <Animated.View pointerEvents="none" style={[s.shout, low && { top: '18%' }, { opacity: v.interpolate({ inputRange: [0, 0.08, 0.7, 1], outputRange: [0, 1, 1, 0] }), transform: [{ rotate: '-5deg' }, { scale: v.interpolate({ inputRange: [0, 0.18, 0.3, 1], outputRange: [0.3, 1.25, 1, 1.08] }) }] }]}>
+      <Outlined text={text} style={{ ...s.shoutText, color }} />
     </Animated.View>
+    </>
   );
 }
 
@@ -411,12 +513,12 @@ function Sheet({ bottom, children }: { bottom: number; children: ReactNode }) {
 }
 
 const Purse = ({ treats, onPress }: { treats: number; onPress?: () => void }) => (
-  <Pressable accessibilityRole="button" accessibilityLabel={`${treats} treats`} disabled={!onPress} onPress={onPress} hitSlop={8} style={s.purse}><Bone /><Text style={s.purseText}>{treats}</Text></Pressable>
+  <Pressable accessibilityRole="button" accessibilityLabel={`${treats} treats`} disabled={!onPress} onPress={onPress} hitSlop={8} style={s.purse}><Bone /><Text style={s.purseText}>{short(treats)}</Text></Pressable>
 );
 const Pay = ({ treats }: { treats: number }) => <View style={s.pay}><Bone size={26} /><Text style={s.payText}>+{treats}</Text></View>;
 
-type CardProps = { result: Result; unit: string; need: number; bottom: number; onNext: () => void; onAgain: () => void; onDouble: (() => void) | null; onMore: (() => void) | null; onShop: () => void };
-function Card({ result: r, unit, need, bottom, onNext, onAgain, onDouble, onMore, onShop }: CardProps) {
+type CardProps = { result: Result; unit: string; need: number; bottom: number; onNext: () => void; onAgain: () => void; onDouble: (() => void) | null; onMore: (() => void) | null; onShop: () => void; onSalon: () => void };
+function Card({ result: r, unit, need, bottom, onNext, onAgain, onDouble, onMore, onShop, onSalon }: CardProps) {
   return (
     <Sheet bottom={bottom}>
       <Text style={s.cardTitle}>{title(r)}</Text>
@@ -424,11 +526,13 @@ function Card({ result: r, unit, need, bottom, onNext, onAgain, onDouble, onMore
       <Text style={s.small}>{r.best ? 'of the room is soggy. New best!' : 'of the room is soggy'}</Text>
       {!r.won && !r.woken && <Text style={s.small}>Goal: {r.got}{unit} of {need}{unit}</Text>}
       <Pay treats={onDouble ? r.pay : r.pay * 2} />
+      {r.won && <Text style={s.rush}>{`Salon earns double for ${spell(WIN_RUSH_S)}`}</Text>}
       <Btn label={r.won ? 'NEXT ROOM' : 'TRY AGAIN'} onPress={onNext} style={s.wide} />
       {onMore ? <Btn small label={`${EXTRA_S} MORE SECONDS`} color="#7C5CFF" icon={<Film />} onPress={onMore} style={s.wide} />
         : onDouble && r.won ? <Btn small label="DOUBLE TREATS" color="#7C5CFF" icon={<Film />} onPress={onDouble} style={s.wide} /> : null}
       <View style={s.links}>
         {r.won && <Pressable accessibilityRole="button" onPress={onAgain} hitSlop={8}><Text style={s.link}>Shake again</Text></Pressable>}
+        <Pressable accessibilityRole="button" onPress={onSalon} hitSlop={8}><Text style={[s.link, { color: '#7C5CFF' }]}>Salon</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={onShop} hitSlop={8}><Text style={[s.link, { color: '#E0307A' }]}>Shop</Text></Pressable>
       </View>
     </Sheet>
@@ -467,7 +571,12 @@ const s = StyleSheet.create({
   small: { ...font, fontSize: 16, color: '#5A6588' },
   wide: { alignSelf: 'stretch', marginTop: 8 },
   links: { flexDirection: 'row', gap: 28 },
-  doors: { flexDirection: 'row', justifyContent: 'space-between' },
+  doors: { flexDirection: 'row', gap: 8 },
+  door: { flex: 1, paddingHorizontal: 8 },
+  dot: { position: 'absolute', right: 0, top: -9, width: 25, height: 25, borderRadius: 13, borderWidth: 3, borderColor: INK, backgroundColor: '#FFC22E', alignItems: 'center', justifyContent: 'center' },
+  dotText: { ...font, fontSize: 14, lineHeight: 18 },
+  rush: { ...font, fontSize: 15, color: '#7C5CFF' },
+  veil: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(23,32,63,0.55)' },
   mud: { flex: 1, height: 30, borderRadius: 15, borderWidth: 3, borderColor: INK, backgroundColor: '#fff' },
   purse: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 36, borderRadius: 18, borderWidth: 3, borderColor: INK, backgroundColor: '#fff', paddingHorizontal: 11 },
   purseText: { ...font, fontSize: 18 },

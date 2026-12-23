@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { CLUB, FREE_TREATS, NO_ADS, SHELVES, itemOf, owns, watched, type DogItem, type MuckItem, type Price, type RoomItem, type Shelf, type Wallet } from './shop';
+import { CLUB, NO_ADS, SHELVES, freeTreats, itemOf, owns, watched, type DogItem, type MuckItem, type Price, type RoomItem, type Shelf, type Wallet } from './shop';
+import { short } from './idle';
 import { Bone, Btn, DogFace, Film, INK, MuckDrop, RoomTile, font } from './ui';
 
 export type Tab = Shelf | 'more';
@@ -69,7 +70,7 @@ export function ShopSheet({ wallet, bottom, start, onTry, onWear, onTreats, onVi
         <View style={s.offers}>
           <Offer title={CLUB.name} text="Every dog, muck and room. No ads." have={wallet.club} button={`${CLUB.usd} / ${CLUB.per}`} color="#FF4D8D" back="#FFF0C2" onPress={onClub} />
           <Offer title={NO_ADS.name} text="No more ads between rooms." have={wallet.noAds || wallet.club} button={NO_ADS.usd} color="#2F8FE8" back="#E2F1FF" onPress={onNoAds} />
-          <Offer title={`${FREE_TREATS} free treats`} text="Watch a short video." button="WATCH" color="#7C5CFF" back="#EEE8FF" onPress={onFree} />
+          <Offer title={`${short(freeTreats(wallet))} free treats`} text="Watch a short video." button="WATCH" color="#7C5CFF" back="#EEE8FF" onPress={onFree} />
         </View>
       )}
     </Animated.View>

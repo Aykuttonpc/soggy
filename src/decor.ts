@@ -6,10 +6,10 @@ import type { Prop, Theme } from './shop.ts';
 
 // The walls that count for the score stay pale, so every muck shows on them.
 const THEMES: Theme[] = [
-  { rays: ['#FFF6D2', '#FFE491'], side: ['#FFC2DA', '#FFD5E6'], floor: ['#4CC9EE', '#8FE2FA'], trim: '#FF5C9A', rug: ['#FF5C9A', '#FFE05C'], pop: '#7C5CFF' },
-  { rays: ['#F3E9FF', '#D9C2FF'], side: ['#FFE07A', '#FFECA8'], floor: ['#FF86B3', '#FFB0CE'], trim: '#7C4DF0', rug: ['#2FCBA2', '#E9FFF4'], pop: '#FF8A2B' },
-  { rays: ['#E4FBF1', '#B4F1D6'], side: ['#B5DDFF', '#D2EBFF'], floor: ['#FFA63D', '#FFC67D'], trim: '#FF6A3D', rug: ['#7C5CFF', '#FFD23F'], pop: '#FF4D8D' },
-  { rays: ['#FFECE0', '#FFCFB0'], side: ['#A6EBE4', '#C9F6F1'], floor: ['#9C7BFF', '#BFA8FF'], trim: '#12B5A6', rug: ['#FFC22E', '#FF5C7A'], pop: '#2F8FE8' },
+  { rays: ['#FFE97A', '#FFC93C'], side: ['#FF86BC', '#FFA5CE'], floor: ['#22B8F0', '#6FDBFF'], trim: '#FF5C9A', rug: ['#FF5C9A', '#FFE05C'], pop: '#7C5CFF' },
+  { rays: ['#CFA9FF', '#A97BFF'], side: ['#FFD03A', '#FFE07A'], floor: ['#FF5C9E', '#FF92BF'], trim: '#7C4DF0', rug: ['#2FCBA2', '#E9FFF4'], pop: '#FF8A2B' },
+  { rays: ['#8DF0CB', '#4FDDA9'], side: ['#6FBBFF', '#99D0FF'], floor: ['#FF9420', '#FFB85C'], trim: '#FF6A3D', rug: ['#7C5CFF', '#FFD23F'], pop: '#FF4D8D' },
+  { rays: ['#FFB48A', '#FF8F66'], side: ['#4FDCCF', '#86EBE1'], floor: ['#8257FF', '#A98AFF'], trim: '#12B5A6', rug: ['#FFC22E', '#FF5C7A'], pop: '#2F8FE8' },
 ];
 const CLASH: Partial<Record<Muck, number>> = { slime: 2 };
 export function themeOf(n: number, muck: Muck): Theme {
@@ -18,7 +18,7 @@ export function themeOf(n: number, muck: Muck): Theme {
 }
 
 const flat = () => new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide });
-const CONFETTI = 110;
+const CONFETTI = 260;
 const BITS = ['#FF4D8D', '#FFC22E', '#2FC46B', '#2F8FE8', '#7C5CFF', '#FF8A2B'].map((c) => new THREE.Color(c));
 
 export function makeDecor(root: THREE.Group) {
@@ -192,7 +192,7 @@ export function makeDecor(root: THREE.Group) {
   });
   let own: Prop | undefined;
 
-  const bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.075, 0.05, 0.008), new THREE.MeshBasicMaterial(), CONFETTI);
+  const bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.065, 0.008), new THREE.MeshBasicMaterial(), CONFETTI);
   bits.frustumCulled = false;
   bits.count = 0;
   BITS.forEach((c, i) => bits.setColorAt(i, c));
@@ -218,13 +218,13 @@ export function makeDecor(root: THREE.Group) {
       shock = 1;
       for (let i = 0; i < count && fly.length < CONFETTI; i++) {
         const a = Math.random() * Math.PI * 2, speed = 1.5 + Math.random() * 2.6;
-        fly.push({ p: new THREE.Vector3(0, 2, 0.5), v: new THREE.Vector3(Math.cos(a) * speed * 0.7, 2 + Math.random() * 3.4, Math.random() * 1.6), spin: Math.random() * 9, age: 0, c: i % BITS.length });
+        fly.push({ p: new THREE.Vector3(0, 2, 0.5), v: new THREE.Vector3(Math.cos(a) * speed * 0.8, 2 + Math.random() * 3.8, Math.random() * 1.8), spin: Math.random() * 9, age: 0, c: i % BITS.length });
       }
     },
     update(real: number, dt: number, power: number) {
       clock += dt;
       shock *= Math.exp(-real * 1.8);
-      turn += dt * (0.1 + power * 0.9);
+      turn += dt * (0.15 + power * 1.3) + real * shock * 1.6;
       rays.rotation.z = turn;
       lamp.rotation.z = Math.sin(clock * 3.2) * (0.05 + power * 0.1 + shock * 0.35);
       flags.forEach((f, i) => { f.rotation.x = Math.sin(clock * 5 + i) * (0.12 + power * 0.35 + shock * 0.6); });

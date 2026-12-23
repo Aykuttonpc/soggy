@@ -1,4 +1,5 @@
 /** What the shop sells, and the player's wallet. Prices in dollars are shown, never charged, until the store side exists. */
+import { costOf, helpCost, newSalon, perMin, readSalon, type Salon } from './idle.ts';
 
 export type Price = { treats: number } | { usd: string } | { videos: number } | null;
 export type Hat = 'spots' | 'shades' | 'curls' | 'party' | 'crown' | 'dino' | 'unicorn';
@@ -51,8 +52,8 @@ export const CLUB = { name: 'Soggy Club', usd: '$4.99', per: 'month' };
 export const NO_ADS = { name: 'No ads', usd: '$3.99' };
 export const FREE_TREATS = 40, EXTRA_S = 5, AD_EVERY = 4;
 
-export type Wallet = { treats: number; own: string[]; videos: Record<string, number>; look: Look; noAds: boolean; club: boolean; rooms: number };
-export const newWallet = (): Wallet => ({ treats: 0, own: [], videos: {}, look: { ...PLAIN }, noAds: false, club: false, rooms: 0 });
+export type Wallet = { treats: number; own: string[]; videos: Record<string, number>; look: Look; noAds: boolean; club: boolean; rooms: number; salon: Salon };
+export const newWallet = (): Wallet => ({ treats: 0, own: [], videos: {}, look: { ...PLAIN }, noAds: false, club: false, rooms: 0, salon: newSalon() });
 const key = (shelf: Shelf, id: string) => `${shelf}:${id}`;
 
 export const owns = (w: Wallet, shelf: Shelf, id: string) => w.club || !itemOf(shelf, id).price || w.own.includes(key(shelf, id));
@@ -73,6 +74,21 @@ export function watchFor(w: Wallet, shelf: Shelf, id: string): Wallet {
   return seen >= price.videos ? unlock(next, shelf, id) : next;
 }
 
+export const dogsOwned = (w: Wallet) => DOGS.filter((d) => owns(w, 'dog', d.id)).length;
+export const income = (w: Wallet) => perMin(w.salon, dogsOwned(w));
+/** A free gift stays worth a video once the salon earns well. */
+export const freeTreats = (w: Wallet) => Math.max(FREE_TREATS, Math.round(income(w) * 5));
+export function growStation(w: Wallet, i: number): Wallet | null {
+  const cost = costOf(w.salon, i);
+  if (cost === null || w.treats < cost) return null;
+  return { ...w, treats: w.treats - cost, salon: { ...w.salon, levels: w.salon.levels.map((l, k) => (k === i ? l + 1 : l)) } };
+}
+export function hireHelp(w: Wallet): Wallet | null {
+  const cost = helpCost(w.salon);
+  if (cost === null || w.treats < cost) return null;
+  return { ...w, treats: w.treats - cost, salon: { ...w.salon, help: w.salon.help + 1 } };
+}
+
 export const payFor = (won: boolean, mess: number) => (won ? 20 + Math.round(mess / 4) : 5);
 /** The first ad waits until the player has seen a few rooms. */
 export const adDue = (w: Wallet) => !w.noAds && !w.club && w.rooms > 0 && w.rooms % AD_EVERY === 0;
@@ -85,6 +101,7 @@ export function readWallet(raw: string | null): Wallet {
     const count = (n: unknown) => (typeof n === 'number' && n > 0 && Number.isFinite(n) ? Math.floor(n) : 0);
     w.treats = count(v.treats); w.rooms = count(v.rooms);
     w.noAds = v.noAds === true; w.club = v.club === true;
+    w.salon = readSalon(v.salon);
     if (Array.isArray(v.own)) w.own = v.own.filter((o) => typeof o === 'string');
     if (v.videos && typeof v.videos === 'object') for (const [k, n] of Object.entries(v.videos)) w.videos[k] = count(n);
     for (const shelf of ['dog', 'muck', 'room'] as Shelf[]) {

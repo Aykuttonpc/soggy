@@ -4,6 +4,7 @@ import { makeDecor, themeOf } from './decor.ts';
 import { BACK, DOG, W, besideDog, land, stain, throwDrop, type Dirt, type Side, type Thing, type Things } from './room.ts';
 import type { Muck } from './rounds.ts';
 import type { Bit, Run } from './run.ts';
+import { makeParlor } from './parlor.ts';
 import { makeTrack } from './track.ts';
 import { dogOf, muckOf, roomItemOf, type Look } from './shop.ts';
 
@@ -13,6 +14,7 @@ const COLORS: Record<Muck, [string, string, string]> = {
   paint: ['#1E6FE0', '#3F92F5', '#1553B5'],
   slime: ['#5DBB2A', '#83D94B', '#3E941A'],
 };
+const PARTY = ['#FF2E88', '#FFC400', '#22C55E', '#1E8BFF', '#8B3DFF', '#FF7A1A', '#19D3DA'].map((c) => new THREE.Color(c));
 const SPLATS = 420, DROPS = 170, LENS = 7;
 
 function splatShape(seed: number, drip: boolean) {
@@ -104,8 +106,9 @@ function makeCat() {
   return { g, cat, head, shut, wide };
 }
 
-type Drop = { from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; size: number; on: Side | Thing | 'glass' };
-export type Events = { onLand: (on: Side | Thing | 'glass', big: boolean) => void };
+type Drop = { from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; size: number; on: Side | Thing | 'glass'; tint?: THREE.Color };
+export type Events = { onLand: (on: Side | Thing | 'glass', big: boolean) => void; onClean: (station: number, taps: number) => void };
+export type Place = 'room' | 'yard' | 'salon';
 
 export function makeWorld(events: Events) {
   const all = new THREE.Group(), root = new THREE.Group(), yard = new THREE.Group(), camera = new THREE.PerspectiveCamera(60, 0.5, 0.6, 20);
@@ -115,7 +118,8 @@ export function makeWorld(events: Events) {
   sun.position.set(1.6, 5, 4.5);
   all.add(sun);
   yard.visible = false;
-  const track = makeTrack(yard);
+  const track = makeTrack(yard), parlor = makeParlor(makeCat(), events.onClean);
+  all.add(parlor.root);
 
   const decor = makeDecor(root);
   const shade = (x: number, z: number, r: number, parent: THREE.Object3D = root) => {
@@ -167,6 +171,8 @@ export function makeWorld(events: Events) {
   const drops: Drop[] = [];
 
   camera.position.set(0, 2.35, 6.3);
+  // Otherwise the canvas changes the shape first on a resize and fit() never hears of it.
+  Object.assign(camera, { manual: true });
   all.add(camera);
   const lensMat = new THREE.MeshBasicMaterial({ color: '#6B4226', transparent: true, opacity: 0.93, depthTest: false, depthWrite: false });
   const lens = Array.from({ length: LENS }, () => {
@@ -184,17 +190,18 @@ export function makeWorld(events: Events) {
   const jolt: Record<Thing, number> = { cake: 0, cat: 0 };
   let slow = 0, kick = 0, leaving = -1, awake = false, clock = 0, aspect = 0.5, raised = 0;
 
-  let inside = true, rest = 0;
-  const indoors = (on: boolean) => {
-    inside = on;
-    root.visible = on; yard.visible = !on;
+  let place: Place = 'room', rest = 0;
+  const go = (to: Place) => {
+    place = to;
+    root.visible = to === 'room'; yard.visible = to === 'yard'; parlor.root.visible = to === 'salon';
     dog.stand();
-    dog.root.visible = true; dogShade.visible = true;
+    dog.root.visible = dogShade.visible = to !== 'salon';
     dogShade.position.set(0, 0.03, 0.1); dogShade.scale.set(0.8, 0.6, 1);
+    lens.forEach((l) => { l.age = 9; l.m.visible = false; });
     api.fit(aspect);
   };
 
-  const splat = (on: Side, at: THREE.Vector3, r: number) => {
+  const splat = (on: Side, at: THREE.Vector3, r: number, tint?: THREE.Color) => {
     const wall = on !== 'floor';
     const k = r > 0.15 && wall && Math.random() < 0.5 ? 2 : Math.random() < 0.5 ? 0 : 1;
     const i = used[k]++ % SPLATS;
@@ -203,7 +210,7 @@ export function makeWorld(events: Events) {
     if (on === 'back') spot.z = BACK + lift; else if (on === 'floor') spot.y = lift; else spot.x = on === 'left' ? -W + lift : W - lift;
     const turn = new THREE.Quaternion().setFromAxisAngle(up, k === 2 ? 0 : Math.random() * 6.3);
     growing.push({ ink: k, i, at: spot, q: FACING[on].clone().multiply(turn), r, age: 0 });
-    inks[k].setColorAt(i, palette[Math.floor(Math.random() * palette.length)]);
+    inks[k].setColorAt(i, tint ?? palette[Math.floor(Math.random() * palette.length)]);
     inks[k].instanceColor!.needsUpdate = true;
     inks[k].count = Math.min(SPLATS, used[k]);
     mat.compose(spot, q, sc.setScalar(0.0001));
@@ -230,16 +237,16 @@ export function makeWorld(events: Events) {
     }
     let r = d.size * 2.6;
     if (d.on === 'back') r = besideDog(d.to.x, d.to.y, r);
-    splat(d.on, d.to, r);
+    splat(d.on, d.to, r, d.tint);
     stain(dirt, d.on, d.to, r);
   };
 
   const api = {
     root: all, camera, dog, hits,
     get dirt() { return dirt; },
-    get inside() { return inside; },
+    get place() { return place; },
     begin(fresh: Dirt, next: Things, muck: Muck, n: number, look: Look) {
-      indoors(true);
+      go('room');
       const mine = muckOf(look), room = roomItemOf(look), colors = mine.price ? mine.colors : COLORS[muck];
       decor.dress(room.theme ?? themeOf(n, muck), room.prop);
       decor.clear((next.cake?.x ?? 0) < 0, (next.cat?.x ?? 0) < 0, (next.cat?.x ?? 0) > 0, (next.cake?.x ?? 0) > 0);
@@ -254,7 +261,6 @@ export function makeWorld(events: Events) {
       inks.forEach((i) => { i.count = 0; });
       hits.cake = hits.cat = 0;
       Object.values(crusts).flat().forEach((m) => { m.visible = false; });
-      lens.forEach((l) => { l.age = 9; l.m.visible = false; });
       cake.visible = !!next.cake; cat.g.visible = !!next.cat;
       if (next.cake) cake.position.set(next.cake.x, 0, next.cake.z);
       if (next.cat) { cat.g.position.set(next.cat.x, 0, next.cat.z); cat.g.rotation.y = next.cat.x > 0 ? -0.35 : 0.35; }
@@ -268,11 +274,17 @@ export function makeWorld(events: Events) {
     startRun(muck: Muck, look: Look) {
       const mine = muckOf(look), colors = mine.price ? mine.colors : COLORS[muck];
       raised = 0; rest = 0;
-      indoors(false);
+      go('yard');
       dog.paint(colors); dog.wear(dogOf(look));
-      lens.forEach((l) => { l.age = 9; l.m.visible = false; });
       track.begin(colors);
     },
+    openSalon() { parlor.enter(); go('salon'); },
+    syncSalon: parlor.sync,
+    tending(dt: number) { parlor.update(dt); },
+    /** The station under a point of the picture, -1 to 1 both ways; -1 when there is none. */
+    stationAt: (x: number, y: number) => parlor.under(x, y, camera),
+    scrub: parlor.scrub, party: parlor.party,
+    above: (i: number) => parlor.above(i, camera),
     splash(hit: 'mud' | 'bone' | 'bump' | 'wash', r: Run) { track.splash(hit, r.x, r.y); if (hit === 'bump' || hit === 'wash') kick = 0.6; },
     running(dt: number, r: Run, bits: Bit[]) {
       clock += dt;
@@ -291,21 +303,31 @@ export function makeWorld(events: Events) {
     stay() { leaving = -1; dog.root.position.set(0, 0, 0); dogShade.visible = true; },
     /** Moves the picture up, so the dog stands clear of a sheet over the lower part. */
     lift(share: number) { raised = share; api.fit(aspect); },
-    spray(count: number, aimX: number, aimY: number, big: boolean) {
+    /** `bright` is the share of drops that come out as party paint instead of mud. */
+    spray(count: number, aimX: number, aimY: number, big: boolean, bright = 0) {
       for (let i = 0; i < count && drops.length < DROPS; i++) {
         const d = throwDrop(aimX, aimY, Math.random), hit = land(d, things);
         if (!hit) continue;
         const from = new THREE.Vector3(d.x, d.y, d.z).multiplyScalar(0.62).add(new THREE.Vector3(DOG.x, DOG.y, DOG.z));
         const size = big ? 0.065 + Math.random() * 0.062 : 0.031 + Math.random() * 0.046;
-        drops.push({ from, to: new THREE.Vector3(hit.x, hit.y, hit.z), t: 0, time: 0.16 + hit.far * 0.13 * (0.8 + Math.random() * 0.5), size, on: hit.on });
+        drops.push({ from, to: new THREE.Vector3(hit.x, hit.y, hit.z), t: 0, time: 0.16 + hit.far * 0.13 * (0.8 + Math.random() * 0.5), size, on: hit.on, tint: Math.random() < bright ? PARTY[Math.floor(Math.random() * PARTY.length)] : undefined });
       }
     },
-    mega() { slow = 0.85; kick = 1; decor.burst(36); },
-    cheer() { decor.burst(100); },
+    mega() { slow = 0.85; kick = 1; decor.burst(90); },
+    cheer() { decor.burst(220); },
     fit(a: number) {
       aspect = a;
-      camera.far = inside ? 20 : 70;
-      if (!inside) {
+      camera.far = place === 'yard' ? 70 : 20;
+      if (place === 'salon') {
+        camera.position.set(0, 4.3, 7.6);
+        camera.lookAt(0, 0.75, -0.6);
+        camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(0.245 / a, 0.5)));
+        camera.aspect = a;
+        camera.setViewOffset(a, 1, 0, raised, a, 1);
+        camera.updateProjectionMatrix();
+        return;
+      }
+      if (place === 'yard') {
         camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(0.35 / a, 0.5)));
         camera.aspect = a;
         camera.clearViewOffset();
@@ -313,7 +335,7 @@ export function makeWorld(events: Events) {
         return;
       }
       // The side walls must stay in the picture on any phone, so the width decides the view.
-      const half = Math.max((W * 0.98) / (camera.position.z - 0.35), 0.52 * a);
+      const half = Math.max((W * 0.98) / (6.3 - 0.35), 0.52 * a);
       camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / a));
       camera.aspect = a;
       if (raised) camera.setViewOffset(a, 1, 0, raised, a, 1); else camera.clearViewOffset();
@@ -347,7 +369,7 @@ export function makeWorld(events: Events) {
         q.setFromUnitVectors(up, sc.subVectors(d.to, d.from).normalize());
         mat.compose(p, q, sc.set(d.size * 0.8, d.size * 0.8, d.size * 1.5));
         flyer.setMatrixAt(shown, mat);
-        flyer.setColorAt(shown, palette[shown % palette.length]);
+        flyer.setColorAt(shown, d.tint ?? palette[shown % palette.length]);
         shown++;
       }
       flyer.count = shown;
