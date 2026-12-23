@@ -45,14 +45,20 @@ export const steer = (r: Run, by: -1 | 1) => { r.lane = Math.max(-1, Math.min(1,
 export const jump = (r: Run) => { r.want = 0.18; };
 
 const grounded = (r: Run) => r.y <= 0;
+const fall = (r: Run, dt: number) => {
+  if (grounded(r)) return;
+  r.y += r.vy * dt; r.vy -= FALL * dt;
+  if (r.y <= 0) { r.y = 0; r.vy = 0; }
+};
 export function stepRun(r: Run, bits: Bit[], dt: number): { bit: Bit; hit: 'mud' | 'bone' | 'bump' | 'wash' }[] {
   const out: { bit: Bit; hit: 'mud' | 'bone' | 'bump' | 'wash' }[] = [];
-  if (r.over) return out;
+  // A dog that crosses the line in the air still has to land.
+  if (r.over) { fall(r, dt); return out; }
   r.time += dt;
   r.trip = Math.max(0, r.trip - dt);
   r.want = Math.max(0, r.want - dt);
   if (r.want > 0 && grounded(r)) { r.vy = JUMP; r.want = 0; r.y = 0.001; }
-  if (!grounded(r)) { r.y += r.vy * dt; r.vy -= FALL * dt; if (r.y <= 0) { r.y = 0; r.vy = 0; } }
+  fall(r, dt);
   const goal = r.lane * LANE_W;
   r.x += (goal - r.x) * (1 - Math.exp(-dt * 16));
   const was = r.z;

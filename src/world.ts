@@ -237,6 +237,7 @@ export function makeWorld(events: Events) {
   const api = {
     root: all, camera, dog, hits,
     get dirt() { return dirt; },
+    get inside() { return inside; },
     begin(fresh: Dirt, next: Things, muck: Muck, n: number, look: Look) {
       indoors(true);
       const mine = muckOf(look), room = roomItemOf(look), colors = mine.price ? mine.colors : COLORS[muck];

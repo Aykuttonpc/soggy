@@ -51,3 +51,13 @@ test('the dog stays on the track and mud turns into time', () => {
   assert.equal(r.lane, 1);
   assert.deepEqual([extraOf(0), extraOf(50), extraOf(100)], [0, 3, 6]);
 });
+
+test('a dog that crosses the line in the air lands', () => {
+  const r = newRun(0);
+  r.z = r.long - 0.5;
+  jump(r);
+  for (let i = 0; i < 8; i++) stepRun(r, [], 1 / 60);
+  assert.ok(r.over && r.y > 0);
+  for (let i = 0; i < 90; i++) stepRun(r, [], 1 / 60);
+  assert.equal(r.y, 0);
+});

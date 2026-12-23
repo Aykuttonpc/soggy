@@ -16,7 +16,7 @@ import { NATURAL, feel, newShake, rub, step, touch, type Feel, type Shake } from
 import { CLUB, EXTRA_S, FREE_TREATS, NO_ADS, adDue, buyWithTreats, itemOf, newWallet, payFor, readWallet, unlock, watchFor, wear, type Look, type Shelf, type Wallet } from './src/shop';
 import { play, setSound, startSound } from './src/sound';
 import { Bone, Btn, Film, INK, Outlined, font } from './src/ui';
-import { drew, due, newPace, shouldWait } from './src/pace';
+import { drew, due, hurry, newPace, shouldWait } from './src/pace';
 import { makeWorld, type World } from './src/world';
 
 const WEB_FONTS: Record<string, number> = Platform.OS === 'web' ? { LilitaOne_400Regular } : {};
@@ -46,11 +46,12 @@ export default function App() {
 }
 
 function Loop({ world, onFrame }: { world: World; onFrame: (dt: number) => void }) {
-  const pace = useRef(newPace());
+  const pace = useRef(newPace()), place = useRef(world.inside);
   useFrame(({ gl, scene, size }, dt) => {
     if (Math.abs(world.camera.aspect - size.width / size.height) > 0.001) world.fit(size.width / size.height);
     onFrame(Math.min(dt, 0.1));
     const began = performance.now(), p = pace.current;
+    if (place.current !== world.inside) { place.current = world.inside; hurry(p); }
     if (!due(p, began)) return;
     const wait = shouldWait(p);
     gl.render(scene, world.camera);
