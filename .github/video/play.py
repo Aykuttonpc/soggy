@@ -1,7 +1,7 @@
 import math, time
 from phone import Phone
 
-p = Phone('com.soggydog.app')
+p = Phone('com.oopsgames.soggy')
 p.launch()
 p.wait('ROOM 1')
 time.sleep(25)

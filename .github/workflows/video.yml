@@ -13,7 +13,7 @@ jobs:
     runs-on: ${{ inputs.mac }}
     timeout-minutes: 100
     env:
-      APP_ID: com.soggydog.app
+      APP_ID: com.oopsgames.soggy
       OUT: video
     steps:
       - uses: actions/checkout@v4
