@@ -65,7 +65,7 @@ jobs:
           OK=0
           python3 .github/video/play.py 2>&1 | tee "$OUT/play.txt"; OK=${PIPESTATUS[0]}
           xcrun simctl io "$UDID" screenshot "$OUT/last.png" || true
-          xcrun simctl spawn "$UDID" log show --info --last 40m --style compact --predicate 'subsystem CONTAINS "com.facebook.react" OR eventMessage CONTAINS "film clock"' 2>&1 | tail -500 > "$OUT/device.txt" || true
+          xcrun simctl spawn "$UDID" log show --info --last 80m --style compact --predicate 'subsystem CONTAINS "com.facebook.react" OR eventMessage CONTAINS "film clock"' 2>&1 | tail -500 > "$OUT/device.txt" || true
           exit $OK
       - name: Make the store copy
         run: |
@@ -73,10 +73,12 @@ jobs:
           # The simulator records no sound, and the store turns away a preview without a sound track.
           read -r START SLOW < cut.txt
           ffmpeg -v error -y -ss "$START" -i raw.mp4 -f lavfi -i anullsrc=r=44100:cl=stereo -t 29.5 -shortest -vf "setpts=(PTS-STARTPTS)/$SLOW,fps=30,scale=886:-2,crop=886:1920,setsar=1" -c:v libx264 -profile:v high -level 4.0 -pix_fmt yuv420p -crf 16 -maxrate 12M -bufsize 24M -c:a aac -b:a 128k -movflags +faststart preview.mp4
+          ffmpeg -v error -y -i raw.mp4 -vf "setpts=(PTS-STARTPTS)/$SLOW,fps=60" -c:v libx264 -pix_fmt yuv420p -crf 16 -an film.mp4
           ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate:format=duration,size preview.mp4 | tee preview.txt
           ffprobe -v error -show_entries stream=width,height,nb_frames,avg_frame_rate:format=duration raw.mp4 | tee probe.txt
           ffmpeg -v error -y -i preview.mp4 -vf "fps=2,scale=220:-1,tile=10x6" -frames:v 1 sheet.png
           ffmpeg -v info -i preview.mp4 -vf mpdecimate=hi=200:lo=100:frac=0.02 -fps_mode vfr -f null - 2>&1 | grep -E 'frame=' | tail -1 | tee -a probe.txt
+          rm raw.mp4
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: video, path: video }

@@ -109,6 +109,18 @@ static void setup(void) {
   method_setImplementation(m, imp_implementationWithBlock(^(id me, id key, double sec, id at, BOOL again) {
     was(me, name, key, sec * factor, at, again);
   }));
+  // A phone gives the game sixty turns a second; unslowed turns would pile up pictures of one moment.
+  SEL turn = NSSelectorFromString(@"didUpdateFrame:");
+  Method t = class_getInstanceMethod(NSClassFromString(@"RCTTiming"), turn);
+  if (!t) return;
+  void (*tick)(id, SEL, id) = (void *)method_getImplementation(t);
+  static double last = 0;
+  method_setImplementation(t, imp_implementationWithBlock(^(id me, id update) {
+    double now = CACurrentMediaTime();
+    if (update && factor > 1 && now - last < factor / 60) return;
+    last = now;
+    tick(me, turn, update);
+  }));
 }
 
 __attribute__((constructor)) static void start(void) {

@@ -6,7 +6,7 @@ p.launch()
 p.wait('ROOM 1')
 time.sleep(25)
 p.shot('1-start')
-p.clock(20)
+p.clock(50)
 p.record()
 p.start()
 p.rest(0.4)
@@ -24,7 +24,7 @@ for part in range(8):
         p.shot('2-rubbed')
     if p.find('(NEXT ROOM|TRY AGAIN)'):
         break
-p.wait('(NEXT ROOM|TRY AGAIN)', 300)
+p.wait('(NEXT ROOM|TRY AGAIN)', 1800)
 p.mark('result')
 p.rest(3)
 p.shot('3-result')
