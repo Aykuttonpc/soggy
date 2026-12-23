@@ -16,6 +16,7 @@ import { NATURAL, feel, newShake, rub, step, touch, type Feel, type Shake } from
 import { CLUB, EXTRA_S, FREE_TREATS, NO_ADS, adDue, buyWithTreats, itemOf, newWallet, payFor, readWallet, unlock, watchFor, wear, type Look, type Shelf, type Wallet } from './src/shop';
 import { play, setSound, startSound } from './src/sound';
 import { Bone, Btn, Film, INK, Outlined, font } from './src/ui';
+import { drew, due, newPace, shouldWait } from './src/pace';
 import { makeWorld, type World } from './src/world';
 
 const WEB_FONTS: Record<string, number> = Platform.OS === 'web' ? { LilitaOne_400Regular } : {};
@@ -45,10 +46,23 @@ export default function App() {
 }
 
 function Loop({ world, onFrame }: { world: World; onFrame: (dt: number) => void }) {
+  const pace = useRef(newPace());
   useFrame(({ gl, scene, size }, dt) => {
     if (Math.abs(world.camera.aspect - size.width / size.height) > 0.001) world.fit(size.width / size.height);
     onFrame(Math.min(dt, 0.1));
+    const began = performance.now(), p = pace.current;
+    if (!due(p, began)) return;
+    const wait = shouldWait(p);
     gl.render(scene, world.camera);
+    if (wait) {
+      const context = gl.getContext();
+      context.finish();
+      context.getError();
+    }
+    const now = performance.now();
+    drew(p, now, wait ? now - began : null);
+    // Shows up in the device log, where a slow picture and a broken one look the same.
+    if (p.drawn <= 3) console.log(`picture ${p.drawn}: ${Math.round(now - began)} ms`);
   }, 1);
   return <primitive object={world.root} />;
 }
