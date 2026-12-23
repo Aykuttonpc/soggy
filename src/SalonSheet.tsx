@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import { GOLD, HOURS, MILES, STATIONS, costOf, helpCost, nextMile, rushLeft, short, tierOf } from './idle';
-import { dogsOwned, income, type Wallet } from './shop';
+import { crew, income, type Wallet } from './shop';
 import { Bone, Btn, Film, INK, Outlined, font } from './ui';
 
 export const SALON_SHEET = 300;
@@ -68,7 +68,7 @@ export function SalonSheet({ wallet, bottom, onGrow, onHelp, onRush, onGold }: P
 
 /** What the salon makes, and why. */
 export function Earnings({ wallet, now }: { wallet: Wallet; now: number }) {
-  const left = rushLeft(wallet.salon, now), more = dogsOwned(wallet) - 1;
+  const left = rushLeft(wallet.salon, now), more = crew(wallet) - 1;
   return (
     <View pointerEvents="none" style={s.earn}>
       <View style={s.rate}><Bone size={26} /><Text testID="rate" style={s.rateText}>{short(income(wallet) * (left ? 2 : 1))}</Text><Text style={s.per}>a minute</Text></View>

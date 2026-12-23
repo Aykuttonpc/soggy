@@ -1,4 +1,6 @@
 /** What the shop sells, and the player's wallet. Prices in dollars are shown, never charged, until the store side exists. */
+import { GUESTS, type Streak } from './daily.ts';
+import { FIRST_TASKS, wantOf, type Open } from './tasks.ts';
 import { costOf, helpCost, newSalon, perMin, readSalon, type Salon } from './idle.ts';
 
 export type Price = { treats: number } | { usd: string } | { videos: number } | null;
@@ -43,7 +45,7 @@ export const SHELVES: Record<Shelf, (DogItem | MuckItem | RoomItem)[]> = { dog: 
 export type Look = Record<Shelf, string>;
 export const PLAIN: Look = { dog: 'biscuit', muck: 'mixed', room: 'mixed' };
 const pick = <T extends { id: string }>(list: T[], id: string) => list.find((i) => i.id === id) ?? list[0];
-export const dogOf = (l: Look) => pick(DOGS, l.dog);
+export const dogOf = (l: Look) => GUESTS.find((g) => g.dog.id === l.dog)?.dog ?? pick(DOGS, l.dog);
 export const muckOf = (l: Look) => pick(MUCKS, l.muck);
 export const roomItemOf = (l: Look) => pick(ROOMS, l.room);
 export const itemOf = (shelf: Shelf, id: string) => pick<DogItem | MuckItem | RoomItem>(SHELVES[shelf], id);
@@ -52,8 +54,11 @@ export const CLUB = { name: 'Soggy Club', usd: '$4.99', per: 'month' };
 export const NO_ADS = { name: 'No ads', usd: '$3.99' };
 export const FREE_TREATS = 40, EXTRA_S = 5, AD_EVERY = 4;
 
-export type Wallet = { treats: number; own: string[]; videos: Record<string, number>; look: Look; noAds: boolean; club: boolean; rooms: number; salon: Salon };
-export const newWallet = (): Wallet => ({ treats: 0, own: [], videos: {}, look: { ...PLAIN }, noAds: false, club: false, rooms: 0, salon: newSalon() });
+export type Wallet = { treats: number; own: string[]; videos: Record<string, number>; look: Look; noAds: boolean; club: boolean; rooms: number; salon: Salon;
+  /** Guest dogs the player has shaken; `daily` is the last try, `day` -1 when there was none. */
+  friends: string[]; streak: Streak; daily: { day: number; score: number }; tasks: Open[]; nextTask: number; nudge: 'new' | 'on' | 'off' };
+export const newWallet = (): Wallet => ({ treats: 0, own: [], videos: {}, look: { ...PLAIN }, noAds: false, club: false, rooms: 0, salon: newSalon(),
+  friends: [], streak: { days: 0, last: 0 }, daily: { day: -1, score: 0 }, tasks: FIRST_TASKS.map((t) => ({ ...t })), nextTask: 3, nudge: 'new' });
 const key = (shelf: Shelf, id: string) => `${shelf}:${id}`;
 
 export const owns = (w: Wallet, shelf: Shelf, id: string) => w.club || !itemOf(shelf, id).price || w.own.includes(key(shelf, id));
@@ -75,7 +80,9 @@ export function watchFor(w: Wallet, shelf: Shelf, id: string): Wallet {
 }
 
 export const dogsOwned = (w: Wallet) => DOGS.filter((d) => owns(w, 'dog', d.id)).length;
-export const income = (w: Wallet) => perMin(w.salon, dogsOwned(w));
+/** Friends come to the salon too, and count like the player's own dogs. */
+export const crew = (w: Wallet) => dogsOwned(w) + w.friends.length;
+export const income = (w: Wallet) => perMin(w.salon, crew(w));
 /** A free gift stays worth a video once the salon earns well. */
 export const freeTreats = (w: Wallet) => Math.max(FREE_TREATS, Math.round(income(w) * 5));
 export function growStation(w: Wallet, i: number): Wallet | null {
@@ -104,6 +111,12 @@ export function readWallet(raw: string | null): Wallet {
     w.salon = readSalon(v.salon);
     if (Array.isArray(v.own)) w.own = v.own.filter((o) => typeof o === 'string');
     if (v.videos && typeof v.videos === 'object') for (const [k, n] of Object.entries(v.videos)) w.videos[k] = count(n);
+    if (Array.isArray(v.friends)) w.friends = GUESTS.map((g) => g.dog.id).filter((id) => v.friends!.includes(id));
+    w.streak = { days: count(v.streak?.days), last: count(v.streak?.last) };
+    if (typeof v.daily?.day === 'number' && v.daily.day >= 0) w.daily = { day: count(v.daily.day), score: count(v.daily.score) };
+    const next = count(v.nextTask);
+    if (Array.isArray(v.tasks) && v.tasks.length === 3 && v.tasks.every((t) => Number.isInteger(t?.k) && t.k >= 0 && t.k < next && count(t.at) < wantOf(t.k))) { w.tasks = v.tasks.map((t) => ({ k: t.k, at: count(t.at) })); w.nextTask = next; }
+    if (v.nudge === 'on' || v.nudge === 'off') w.nudge = v.nudge;
     for (const shelf of ['dog', 'muck', 'room'] as Shelf[]) {
       const id = v.look?.[shelf];
       if (typeof id === 'string' && itemOf(shelf, id).id === id && owns(w, shelf, id)) w.look[shelf] = id;

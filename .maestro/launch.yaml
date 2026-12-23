@@ -15,7 +15,9 @@ appId: com.soggydog.app
 - takeScreenshot: 3-result
 - tapOn: "(?s).*(TRY AGAIN|NEXT ROOM).*"
 - extendedWaitUntil: { notVisible: "(?s).*(TRY AGAIN|NEXT ROOM).*", timeout: 30000 }
+- extendedWaitUntil: { visible: "NO THANKS", timeout: 30000 }
 - takeScreenshot: 4-next
+- tapOn: "NO THANKS"
 - extendedWaitUntil: { visible: "MUD RUN", timeout: 30000 }
 - tapOn: "SHOP"
 - extendedWaitUntil: { visible: "ROOMS", timeout: 30000 }
@@ -38,3 +40,10 @@ appId: com.soggydog.app
 - tapOn: "Back to the room"
 - extendedWaitUntil: { visible: "MUD RUN", timeout: 30000 }
 - takeScreenshot: 9-back
+- tapOn: "TO-DO"
+- extendedWaitUntil: { visible: "GOT IT", timeout: 30000 }
+- takeScreenshot: 10-todo
+- tapOn: "GOT IT"
+- tapOn: "Dog of the day.*"
+- extendedWaitUntil: { visible: "MAYBE LATER", timeout: 30000 }
+- takeScreenshot: 11-daily
