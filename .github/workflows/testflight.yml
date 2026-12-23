@@ -29,7 +29,6 @@ jobs:
     # Only this Mac has the iOS 27 SDK, which Apple asks for from April 2027.
     runs-on: ${{ inputs.mac || 'xcode-27' }}
     timeout-minutes: 150
-    environment: testflight
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
