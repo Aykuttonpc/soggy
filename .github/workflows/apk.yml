@@ -18,12 +18,14 @@ jobs:
       - run: npx expo prebuild --platform android
       # Phones get the ARM file; the emulator can only run the x86 one.
       - name: Build
+        env:
+          SMALL: -Pandroid.enableMinifyInReleaseBuilds=true -Pexpo.useLegacyPackaging=true
         run: |
           sed -i "s/versionCode 1$/versionCode $((100 + GITHUB_RUN_NUMBER))/" android/app/build.gradle
           cd android
-          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          ./gradlew assembleRelease --no-daemon $SMALL -PreactNativeArchitectures=arm64-v8a
           cp app/build/outputs/apk/release/app-release.apk ../soggy.apk
-          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
+          ./gradlew assembleRelease --no-daemon $SMALL -PreactNativeArchitectures=x86_64
           cp app/build/outputs/apk/release/app-release.apk ../check.apk
           ls -l ../*.apk
       - uses: actions/upload-artifact@v4
