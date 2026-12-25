@@ -8,5 +8,5 @@ export function openTill(h: Hooks) {
   return () => { hooks = null; };
 }
 export const refresh = async () => {};
-export const buy = async (sku: string) => { setTimeout(() => hooks?.onPaid(sku), 500); };
+export const buy = async (sku: string) => { setTimeout(() => hooks?.onPaid(sku, `web${Date.now()}`), 500); };
 export const restore = async () => 0;

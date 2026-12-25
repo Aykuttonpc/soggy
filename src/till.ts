@@ -1,8 +1,9 @@
 import { ErrorCode, fetchProducts, finishTransaction, getAvailablePurchases, initConnection, purchaseErrorListener, purchaseUpdatedListener, requestPurchase, restorePurchases, type Purchase } from 'expo-iap';
-import { SKUS } from './store';
+import { AGAIN, SKUS } from './store';
 
 export type Outcome = 'cancelled' | 'waiting' | 'failed';
-export type Hooks = { onPaid: (sku: string) => Promise<void>; onPrices: (prices: Record<string, string>) => void; onStop: (why: Outcome) => void };
+export type Tag = { text: string; amount: number | null };
+export type Hooks = { onPaid: (sku: string, id: string) => Promise<void>; onPrices: (prices: Record<string, Tag>) => void; onStop: (why: Outcome) => void };
 
 let hooks: Hooks | null = null;
 let link: Promise<unknown> | null = null;
@@ -12,8 +13,8 @@ const connect = () => (link ??= initConnection().then((ok) => { if (!ok) throw n
 /** Goods first, receipt second: a payment that is not finished comes back at the next launch, a lost one does not. */
 async function take(p: Purchase) {
   if (p.purchaseState !== 'purchased' || !SKUS.includes(p.productId) || !hooks) return;
-  await hooks.onPaid(p.productId);
-  await finishTransaction({ purchase: p, isConsumable: false });
+  await hooks.onPaid(p.productId, p.id);
+  await finishTransaction({ purchase: p, isConsumable: AGAIN.includes(p.productId) });
 }
 
 async function sync() {
@@ -41,7 +42,7 @@ export function openTill(h: Hooks) {
 export async function refresh() {
   await connect();
   const list = (await fetchProducts({ skus: SKUS, type: 'in-app' })) ?? [];
-  hooks?.onPrices(Object.fromEntries(list.map((p) => [p.id, p.displayPrice])));
+  hooks?.onPrices(Object.fromEntries(list.map((p) => [p.id, { text: p.displayPrice, amount: p.price ?? null }])));
   await sync();
 }
 

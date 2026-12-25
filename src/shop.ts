@@ -53,12 +53,12 @@ export const itemOf = (shelf: Shelf, id: string) => pick<DogItem | MuckItem | Ro
 export const CLUB = { sku: 'soggy_club', name: 'Soggy Club', usd: '$9.99', what: 'Every dog, muck and room in the shop.' };
 export const EXTRA_S = 5;
 
-export type Wallet = { treats: number; own: string[]; look: Look; club: boolean; rooms: number; salon: Salon;
+export type Wallet = { treats: number; tried: string[]; paid: string[]; starter: boolean; own: string[]; look: Look; club: boolean; rooms: number; salon: Salon;
   /** Guest dogs the player has shaken; `daily` is the last try, `day` -1 when there was none. */
   friends: string[]; streak: Streak; daily: { day: number; score: number }; tasks: Open[]; nextTask: number; nudge: 'new' | 'on' | 'off';
   /** Everything ever done, and how many steps of each badge were taken. */
   totals: Totals; badges: Record<string, number> };
-export const newWallet = (): Wallet => ({ treats: 0, own: [], look: { ...PLAIN }, club: false, rooms: 0, salon: newSalon(),
+export const newWallet = (): Wallet => ({ treats: 0, tried: [], paid: [], starter: false, own: [], look: { ...PLAIN }, club: false, rooms: 0, salon: newSalon(),
   friends: [], streak: { days: 0, last: 0 }, daily: { day: -1, score: 0 }, tasks: FIRST_TASKS.map((t) => ({ ...t })), nextTask: 3, nudge: 'new', totals: noTotals(), badges: {} });
 const key = (shelf: Shelf, id: string) => `${shelf}:${id}`;
 
@@ -96,7 +96,8 @@ export function readWallet(raw: string | null): Wallet {
     if (!v || typeof v !== 'object') return w;
     const count = (n: unknown) => (typeof n === 'number' && n > 0 && Number.isFinite(n) ? Math.floor(n) : 0);
     w.treats = count(v.treats); w.rooms = count(v.rooms);
-    w.club = v.club === true;
+    w.club = v.club === true; w.starter = v.starter === true;
+    for (const k of ['tried', 'paid'] as const) if (Array.isArray(v[k])) w[k] = v[k].filter((x) => typeof x === 'string');
     w.salon = readSalon(v.salon);
     if (Array.isArray(v.own)) w.own = v.own.filter((o) => typeof o === 'string');
     if (Array.isArray(v.friends)) w.friends = GUESTS.map((g) => g.dog.id).filter((id) => v.friends!.includes(id));
