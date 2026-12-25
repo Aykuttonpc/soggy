@@ -1,9 +1,12 @@
 appId: com.oopsgames.soggy
 ---
 - launchApp
-- extendedWaitUntil: { visible: "ROOM 1", timeout: 90000 }
+- extendedWaitUntil: { visible: "Play", timeout: 90000 }
 # The words come first; a slow Mac needs a while for the room and the dog.
 - waitForAnimationToEnd: { timeout: 25000 }
+- takeScreenshot: 0-menu
+- tapOn: "Play"
+- extendedWaitUntil: { visible: "ROOM 1", timeout: 30000 }
 - takeScreenshot: 1-room
 - repeat:
     times: 5
@@ -18,6 +21,7 @@ appId: com.oopsgames.soggy
 - extendedWaitUntil: { visible: "NO THANKS", timeout: 30000 }
 - takeScreenshot: 4-next
 - tapOn: "NO THANKS"
+- tapOn: "Menu"
 - extendedWaitUntil: { visible: "MUD RUN", timeout: 30000 }
 - tapOn: "SHOP"
 - extendedWaitUntil: { visible: "ROOMS", timeout: 30000 }
@@ -31,6 +35,7 @@ appId: com.oopsgames.soggy
 - extendedWaitUntil: { visible: "(?s).*GO SHAKE!.*", timeout: 180000 }
 - takeScreenshot: 7-home
 - tapOn: "GO SHAKE!"
+- tapOn: "Menu"
 - extendedWaitUntil: { visible: "SALON", timeout: 30000 }
 - tapOn: "SALON"
 - extendedWaitUntil: { visible: "Bubble tub.*", timeout: 30000 }

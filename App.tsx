@@ -12,10 +12,12 @@ import { SHEET, SaleBox, ShopSheet, type Sale, type Tab } from './src/Shop';
 import { Earnings, PlusOne, SALON_SHEET, SalonSheet, canGrow, type Plus } from './src/SalonSheet';
 import { AskNudge, DailyCard, MedalDog, Toast, Todo, type Note } from './src/Extras';
 import { MEDAL_PAY, dayOf, giftOf, goldAt, guestOf, medalOf, scoreOf, shareText, visit, type Guest, type Medal } from './src/daily';
+import { Badges, Count, Near } from './src/Badges';
+import { nearOf, readyIn, rowsOf, takeBadge } from './src/badges';
 import { AWAY_S, GOLD, HOURS, FREE_RUSH_S, WIN_RUSH_S, addRush, rushLeft, scrubPay, settle, short } from './src/idle';
 import { plan } from './src/nudge';
 import { askNudges, setNudges } from './src/remind';
-import { payOf, progress, sayOf, type Tally as Did } from './src/tasks';
+import { addUp, payOf, progress, sayOf, type Tally as Did } from './src/tasks';
 import { covered, newDirt } from './src/room';
 import { course, extraOf, jump, newRun, runBefore, steer, stepRun, type Bit, type Run } from './src/run';
 import { ROUND_S, passed, reached, roundOf, thingsOf, woke, wording, type Tally } from './src/rounds';
@@ -99,6 +101,9 @@ function Play() {
   const [today, setToday] = useState(() => dayOf(new Date()));
   const [guest, setGuest] = useState<Guest | null>(null);
   const [todo, setTodo] = useState(false);
+  const [medals, setMedals] = useState(false);
+  const [front, setFront] = useState(true);
+  const inFront = useRef(true);
   const [notes, setNotes] = useState<Note[]>([]);
   const purse = useRef(wallet), saved = useRef(false), spare = useRef(0);
   const best = useRef(0);
@@ -137,8 +142,12 @@ function Play() {
   const tell = (title: string, text: string, pay: number) => setNotes((list) => [...list, { id: Date.now() + Math.random(), title, text, pay }]);
   /** Adds what the player just did to the open jobs, and pays the finished ones. */
   const did = (what: Did) => {
-    const w = purse.current, p = progress(w.tasks, w.nextTask, what), rate = income(w);
-    if (p.open.every((t, i) => t.k === w.tasks[i].k && t.at === w.tasks[i].at)) return;
+    const w = { ...purse.current, totals: addUp(purse.current.totals, what) }, p = progress(w.tasks, w.nextTask, what), rate = income(w);
+    if (p.open.every((t, i) => t.k === w.tasks[i].k && t.at === w.tasks[i].at)) {
+      // Washing comes in many times a second, and the salon saves on its own.
+      if (what.washed || what.combo) hold(w); else keep(w);
+      return;
+    }
     const pays = p.done.map((k) => payOf(k, rate));
     keep({ ...w, tasks: p.open, nextTask: p.next, treats: w.treats + pays.reduce((a, b) => a + b, 0) });
     p.done.forEach((k, i) => tell('DONE!', sayOf(k), pays[i]));
@@ -148,14 +157,14 @@ function Play() {
     const w = purse.current;
     if (w.nudge === 'new' || !saved.current) return;
     const now = Date.now(), closes = now + HOURS[w.salon.help] * 36e5, rate = income(w);
-    setNudges(w.nudge === 'on' ? plan(new Date(now), dayOf(new Date(now)), w.streak, { closes, made: short(settle({ ...w.salon, at: now }, closes, crew(w)).earned), rate }) : []).catch(() => {});
+    setNudges(w.nudge === 'on' ? plan(new Date(now), dayOf(new Date(now)), w.streak, { closes, made: short(settle({ ...w.salon, at: now }, closes, crew(w)).earned), rate }, nearOf(w)) : []).catch(() => {});
   };
   /** The first finished room or run of the day keeps the streak going. */
   const attend = () => {
     const w = purse.current, streak = visit(w.streak, dayOf(new Date()));
     if (streak.days && w.streak.days && streak.last === w.streak.last) return;
     const gift = giftOf(streak.days, income(w));
-    keep({ ...w, streak, treats: w.treats + gift });
+    keep({ ...w, streak, treats: w.treats + gift, totals: addUp(w.totals, { days: streak.days }) });
     tell(streak.days > 1 ? `DAY ${streak.days} IN A ROW!` : 'DAY 1!', 'Come back tomorrow for more', gift);
   };
   const answer = async (yes: boolean) => {
@@ -163,6 +172,12 @@ function Play() {
     keep({ ...purse.current, nudge: ok ? 'on' : 'off' }); play('tick'); remind();
   };
   const earn = (treats: number) => keep({ ...purse.current, treats: purse.current.treats + treats });
+  const take = (id: string) => {
+    const got = takeBadge(purse.current, id);
+    if (!got) return;
+    keep(got.wallet); tell('BADGE!', got.row.name, got.row.pay); play('win'); buzz('good');
+  };
+  const goFront = (on: boolean) => { inFront.current = on; setFront(on); };
   const load = (i: number, extra = 0, visitor: Guest | null = null) => {
     // Seconds won in a run wait for the next normal room; the dog of the day is the same try for everybody.
     at.current = i; if (!visitor) spare.current = extra;
@@ -174,6 +189,7 @@ function Play() {
     setHud({ rate: 0, feel: 'still', charge: 0, left: g.current.total, got: 0, mess: 0 });
   };
   const startRun = (i: number) => {
+    goFront(false);
     at.current = i;
     const run = newRun(i);
     g.current = { ...newGame(), phase: 'run', run, bits: course(i, run.long) };
@@ -187,7 +203,7 @@ function Play() {
     const d = purse.current.daily, day = dayOf(new Date());
     setToday(day);
     if (d.day === day) { share(day, d.score); return; }
-    load(at.current, 0, guestOf(day)); play('bark');
+    goFront(false); load(at.current, 0, guestOf(day)); play('bark');
   };
   const next = () => {
     const i = at.current + 1;
@@ -409,7 +425,7 @@ function Play() {
     const { x, ax, ay } = aim(e);
     now.mid += (x - now.mid) * 0.06;
     now.pull = Math.max(-1, Math.min(1, (x - now.mid) / 55));
-    if (now.shop) return;
+    if (now.shop || inFront.current) return;
     if (!rub(now.shake, x, ax, ay, seconds())) return;
     if (now.phase === 'ready') { now.phase = 'play'; setPhase('play'); }
     play('flap', 0.3 + now.shake.power * 0.6);
@@ -434,7 +450,12 @@ function Play() {
       {!shop && !salon && (
         <View pointerEvents="box-none" style={[s.top, { paddingTop: inset.top + 8 }]}>
           <View style={s.row} pointerEvents="box-none">
-            <View style={[s.pill, outside && { backgroundColor: '#FF8A2B' }]}><Text style={s.pillText}>{outside ? 'MUD RUN' : guest ? 'TODAY' : `ROOM ${n + 1}`}</Text></View>
+            {phase === 'ready' && !front && !guest && (
+              <Pressable onPress={() => { goFront(true); play('tick'); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Menu" style={s.round}>
+                <Svg width={22} height={22} viewBox="0 0 24 24"><Path d="M3 12l9-8 9 8M6 10v10h4v-6h4v6h4V10" fill="none" stroke="#243056" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" /></Svg>
+              </Pressable>
+            )}
+            {!front && <View style={[s.pill, outside && { backgroundColor: '#FF8A2B' }]}><Text style={s.pillText}>{outside ? 'MUD RUN' : guest ? 'TODAY' : `ROOM ${n + 1}`}</Text></View>}
             {phase === 'ready' || phase === 'done'
               ? <View style={{ flex: 1, alignItems: 'flex-end' }}><Purse treats={wallet.treats} onPress={() => openShop('more')} /></View>
               : <View style={s.clock}><View style={[s.clockFill, { width: `${(outside ? runHud.far : hud.left / g.current.total) * 100}%` }, !outside && hud.left < 5 && { backgroundColor: '#FF4D5E' }]} /></View>}
@@ -442,14 +463,15 @@ function Play() {
               <Svg width={22} height={22} viewBox="0 0 24 24"><Path d={sound ? 'M4 9v6h4l5 4V5L8 9H4zm12-1a5 5 0 010 8M18.5 5.5a9 9 0 010 13' : 'M4 9v6h4l5 4V5L8 9H4zm12 0l5 6m0-6l-5 6'} fill="none" stroke="#243056" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" /></Svg>
             </Pressable>
           </View>
-          {(phase === 'ready' || phase === 'play') && (
+          {front && phase === 'ready' && <View pointerEvents="none" style={{ alignItems: 'center' }}><Outlined text="SOGGY" style={s.logo} /></View>}
+          {((phase === 'ready' && !front) || phase === 'play') && (
             <View pointerEvents="none" style={s.goal}>
               <Text style={s.goalText}>{guest ? `${guest.dog.name}\n${guest.what}` : wording(round)}</Text>
               <View style={s.bar}><View style={[s.barFill, { width: `${done * 100}%` }, done >= 1 && { backgroundColor: '#2FC46B' }]} /><Text style={s.barText}>{guest ? (done >= 1 ? `${hud.got}  GOLD!` : `${hud.got} / ${need} FOR GOLD`) : done >= 1 ? 'DONE!' : `${hud.got}${unit} / ${need}${unit}`}</Text></View>
             </View>
           )}
-          {phase === 'ready' && guest && <Btn small label="MAYBE LATER" color="#7C5CFF" onPress={() => load(at.current, spare.current)} style={{ alignSelf: 'center', height: 40 }} />}
-          {phase === 'ready' && !guest && (
+          {phase === 'ready' && guest && <Btn small label="MAYBE LATER" color="#7C5CFF" onPress={() => { goFront(true); load(at.current, spare.current); }} style={{ alignSelf: 'center', height: 40 }} />}
+          {front && phase === 'ready' && (
             <View style={s.doors} pointerEvents="box-none">
               <Btn small label="SHOP" color="#FF4D8D" onPress={() => openShop('dog')} style={s.door} />
               <View style={{ flex: 1 }}>
@@ -459,11 +481,17 @@ function Play() {
               <Btn small label="MUD RUN" color="#FF8A2B" onPress={() => startRun(at.current)} style={s.door} />
             </View>
           )}
-          {phase === 'ready' && !guest && (
-            <View style={[s.doors, { alignItems: 'center' }]} pointerEvents="box-none">
-              <DailyCard day={today} score={wallet.daily.day === today ? wallet.daily.score : null} onPress={openDaily} />
-              <Btn small label="TO-DO" color="#12B85A" onPress={() => { setTodo(true); play('tick'); }} style={{ height: 56, borderRadius: 20, paddingHorizontal: 12 }} />
-            </View>
+          {front && phase === 'ready' && (
+            <>
+              <View style={s.doors} pointerEvents="box-none"><DailyCard day={today} score={wallet.daily.day === today ? wallet.daily.score : null} onPress={openDaily} /></View>
+              <View style={s.doors} pointerEvents="box-none">
+                <Btn small label="TO-DO" color="#12B85A" onPress={() => { setTodo(true); play('tick'); }} style={s.door} />
+                <View style={{ flex: 1 }}>
+                  <Btn small label="BADGES" color="#1E8BFF" onPress={() => { setMedals(true); play('tick'); }} style={{ paddingHorizontal: 8 }} />
+                  <Count n={readyIn(wallet)} />
+                </View>
+              </View>
+            </>
           )}
           {phase === 'run' && (
             <View pointerEvents="none" style={s.row}>
@@ -475,7 +503,8 @@ function Play() {
       )}
 
       {shout && (phase === 'play' || phase === 'run' || salon) && <Shout key={shout.id} text={shout.text} hue={shout.id} low={salon} />}
-      {phase === 'ready' && !shop && !salon && !todo && <Hint bottom={inset.bottom + 40} />}
+      {front && phase === 'ready' && !shop && !salon && <PlayBtn room={n + 1} bottom={inset.bottom + 26} onPress={() => { goFront(false); play('bark'); }} />}
+      {phase === 'ready' && !front && !shop && !salon && !medals && <Hint bottom={inset.bottom + 40} />}
       {phase === 'run' && runHud.far < 0.12 && <View pointerEvents="none" style={[s.hint, { bottom: inset.bottom + 40 }]}><Outlined text={'SWIPE TO CHANGE LANES\nSWIPE UP TO JUMP'} style={s.hintText} /></View>}
       {phase === 'play' && <Meter hud={hud} bottom={inset.bottom + 26} />}
       {result?.guest && (
@@ -491,7 +520,7 @@ function Play() {
       )}
       {result && !result.guest && (
         <Card result={result} unit={unit} need={round.goal.need} bottom={inset.bottom + 22} onNext={() => (result.won ? next() : load(n))} onAgain={() => load(n)}
-          onMore={result.won || result.woken || g.current.more ? null : more} onShop={() => openShop('dog')} onSalon={openSalon} />
+          near={<Near row={nearOf(wallet)} onPress={() => setMedals(true)} />} onMore={result.won || result.woken || g.current.more ? null : more} onShop={() => openShop('dog')} onSalon={openSalon} />
       )}
       {home && (
         <Sheet bottom={inset.bottom + 22}>
@@ -500,6 +529,7 @@ function Play() {
           <Text style={s.small}>more time to shake in the next room</Text>
           <Pay treats={home.bones} />
           {home.rush > 0 && <Text style={s.rush}>{`Salon earns double for ${spell(home.rush)}`}</Text>}
+          <Near row={nearOf(wallet)} onPress={() => setMedals(true)} />
           <Btn label="GO SHAKE!" onPress={() => load(at.current, home.extra)} style={s.wide} />
         </Sheet>
       )}
@@ -542,7 +572,8 @@ function Play() {
         </View>
       )}
       {todo && <Todo wallet={wallet} day={today} onNudge={() => answer(wallet.nudge !== 'on')} onClose={() => setTodo(false)} />}
-      {phase === 'ready' && !guest && !shop && !salon && !todo && !back && wallet.streak.days > 0 && wallet.nudge === 'new' && <AskNudge day={today} onYes={() => answer(true)} onNo={() => answer(false)} />}
+      {medals && <Badges rows={rowsOf(wallet)} bottom={inset.bottom} onTake={take} onClose={() => { setMedals(false); play('tick'); }} />}
+      {phase === 'ready' && !guest && !shop && !salon && !todo && !medals && !back && wallet.streak.days > 0 && wallet.nudge === 'new' && <AskNudge day={today} onYes={() => answer(true)} onNo={() => answer(false)} />}
       {notes[0] && <Toast key={notes[0].id} note={notes[0]} top={inset.top + 6} />}
       {sale && <SaleBox sale={sale} till={till} onNo={() => setSale(null)} />}
     </View>
@@ -584,6 +615,21 @@ function Hint({ bottom }: { bottom: number }) {
   );
 }
 
+function PlayBtn({ room, bottom, onPress }: { room: number; bottom: number; onPress: () => void }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const beat = (to: number) => Animated.timing(v, { toValue: to, duration: 520, easing: Easing.inOut(Easing.sin), useNativeDriver: Platform.OS !== 'web' });
+    const loop = Animated.loop(Animated.sequence([beat(1), beat(0)]));
+    loop.start();
+    return () => loop.stop();
+  }, []);
+  return (
+    <Animated.View style={[s.play, { bottom, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.05] }) }] }]}>
+      <Btn label={room > 1 ? `PLAY ROOM ${room}` : 'PLAY'} name="Play" onPress={onPress} style={{ height: 72, borderRadius: 26 }} />
+    </Animated.View>
+  );
+}
+
 const TOP_RATE = 10;
 const WORDS: Record<Feel, [string, string]> = { still: ['KEEP RUBBING!', '#243056'], slow: ['FASTER!', '#E08600'], good: ['PERFECT!', '#1FA657'], fast: ['TOO FAST!', '#E8384F'] };
 function Meter({ hud, bottom }: { hud: Hud; bottom: number }) {
@@ -612,8 +658,8 @@ const Purse = ({ treats, onPress }: { treats: number; onPress?: () => void }) =>
 );
 const Pay = ({ treats }: { treats: number }) => <View style={s.pay}><Bone size={26} /><Text style={s.payText}>+{treats}</Text></View>;
 
-type CardProps = { result: Result; unit: string; need: number; bottom: number; onNext: () => void; onAgain: () => void; onMore: (() => void) | null; onShop: () => void; onSalon: () => void };
-function Card({ result: r, unit, need, bottom, onNext, onAgain, onMore, onShop, onSalon }: CardProps) {
+type CardProps = { result: Result; unit: string; need: number; bottom: number; onNext: () => void; onAgain: () => void; near: ReactNode; onMore: (() => void) | null; onShop: () => void; onSalon: () => void };
+function Card({ result: r, unit, need, bottom, onNext, onAgain, near, onMore, onShop, onSalon }: CardProps) {
   return (
     <Sheet bottom={bottom}>
       <Text style={s.cardTitle}>{title(r)}</Text>
@@ -622,6 +668,7 @@ function Card({ result: r, unit, need, bottom, onNext, onAgain, onMore, onShop, 
       {!r.won && !r.woken && <Text style={s.small}>Goal: {r.got}{unit} of {need}{unit}</Text>}
       <Pay treats={r.pay} />
       {r.won && <Text style={s.rush}>{`Salon earns double for ${spell(WIN_RUSH_S)}`}</Text>}
+      {near}
       <Btn label={r.won ? 'NEXT ROOM' : 'TRY AGAIN'} onPress={onNext} style={s.wide} />
       {onMore ? <Btn small label={`${EXTRA_S} MORE SECONDS`} color="#7C5CFF" onPress={onMore} style={s.wide} /> : null}
       <View style={s.links}>
@@ -637,6 +684,8 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#EEF1F8', overflow: 'hidden' },
   top: { position: 'absolute', left: 14, right: 14, top: 0, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  logo: { ...font, fontSize: 62, lineHeight: 68, color: '#FF4D8D', textAlign: 'center' },
+  play: { position: 'absolute', left: 40, right: 40 },
   pill: { backgroundColor: '#FF4D8D', borderWidth: 3, borderColor: INK, borderRadius: 18, paddingHorizontal: 14, height: 36, justifyContent: 'center' },
   pillText: { ...font, color: '#fff', fontSize: 16 },
   clock: { flex: 1, height: 20, borderRadius: 10, backgroundColor: '#fff', borderWidth: 3, borderColor: INK, overflow: 'hidden' },

@@ -1,6 +1,14 @@
 /** Three small jobs are always open. */
 export type Count = 'rooms' | 'mess' | 'blast' | 'cake' | 'daily' | 'runs' | 'bones' | 'mud' | 'washed' | 'combo' | 'grow';
 export type Tally = Partial<Record<Count, number>>;
+export type Totals = Record<Count | 'days', number>;
+export const noTotals = (): Totals => ({ rooms: 0, mess: 0, blast: 0, cake: 0, daily: 0, runs: 0, bones: 0, mud: 0, washed: 0, combo: 0, grow: 0, days: 0 });
+const RECORDS = ['mess', 'mud', 'combo', 'days'];
+export function addUp(t: Totals, what: Partial<Totals>): Totals {
+  const out = { ...t };
+  for (const [k, n] of Object.entries(what) as [Count | 'days', number][]) out[k] = RECORDS.includes(k) ? Math.max(out[k], n) : out[k] + n;
+  return out;
+}
 
 /** `once` has to happen in a single go; everything else adds up over days. `top` is the most it can ever ask for. */
 type Task = { of: Count; n: number; once?: boolean; top?: number; text: (n: number) => string };
