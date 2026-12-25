@@ -22,6 +22,8 @@ jobs:
           SMALL: -Pandroid.enableMinifyInReleaseBuilds=true -Pexpo.useLegacyPackaging=true
         run: |
           sed -i "s/versionCode 1$/versionCode $((100 + GITHUB_RUN_NUMBER))/" android/app/build.gradle
+          # Expo builds its views by reflection, which the shrinker cannot see.
+          echo '-keep class expo.modules.** { *; }' >> android/app/proguard-rules.pro
           cd android
           ./gradlew assembleRelease --no-daemon $SMALL -PreactNativeArchitectures=arm64-v8a
           cp app/build/outputs/apk/release/app-release.apk ../soggy.apk
