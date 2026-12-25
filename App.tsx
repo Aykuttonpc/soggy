@@ -5,7 +5,7 @@ import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, AppState, Easing, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions, Dimensions, type GestureResponderEvent } from 'react-native';
+import { Animated, AppState, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, Dimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { SHEET, SaleBox, ShopSheet, type Sale, type Tab } from './src/Shop';
@@ -29,6 +29,8 @@ import { Offer } from './src/Offer';
 import { freeTry } from './src/deal';
 import { Bone, Btn, INK, Outlined, font } from './src/ui';
 import { useTill } from './src/useTill';
+import { brag, More } from './src/More';
+import { goodMoment } from './src/review';
 import { drew, due, hurry, newPace, shouldWait } from './src/pace';
 import { makeWorld, type World } from './src/world';
 
@@ -204,7 +206,7 @@ function Play() {
     setRunHud({ far: 0, mud: 0, bones: 0 });
     play('bark');
   };
-  const share = (day: number, score: number) => { Share.share({ message: shareText(day, score) }).catch(() => {}); };
+  const share = (day: number, score: number) => { brag(shareText(day, score)); };
   const openDaily = () => {
     const d = purse.current.daily, day = dayOf(new Date());
     setToday(day);
@@ -338,6 +340,7 @@ function Play() {
       now.counted = { blasts: t.blasts, cake: t.cake };
       remind();
       setResult({ mess, got: reached(r, now.tally), won, near: reached(r, now.tally) >= r.goal.need * 0.6, woken: woke(r, now.tally), best: isBest, pay, ...(now.guest && { guest: { score, medal, fresh } }) });
+      if (won || medal === 'gold') goodMoment(() => g.current === now && at.current === id && now.phase === 'done' && !now.shop && !now.salon);
     }, 1900);
   };
 
@@ -474,6 +477,7 @@ function Play() {
             {phase === 'ready' || phase === 'done'
               ? <View style={{ flex: 1, alignItems: 'flex-end' }}><Purse treats={wallet.treats} onPress={() => openShop('more')} /></View>
               : <View style={s.clock}><View style={[s.clockFill, { width: `${(outside ? runHud.far : hud.left / g.current.total) * 100}%` }, !outside && hud.left < 5 && { backgroundColor: '#FF4D5E' }]} /></View>}
+            {front && phase === 'ready' && <More font={font} ink={INK} look={s.round} onTap={() => play('tick')} />}
             <Pressable onPress={flipSound} hitSlop={12} accessibilityRole="button" accessibilityLabel={sound ? 'Turn sound off' : 'Turn sound on'} style={s.round}>
               <Svg width={22} height={22} viewBox="0 0 24 24"><Path d={sound ? 'M4 9v6h4l5 4V5L8 9H4zm12-1a5 5 0 010 8M18.5 5.5a9 9 0 010 13' : 'M4 9v6h4l5 4V5L8 9H4zm12 0l5 6m0-6l-5 6'} fill="none" stroke="#243056" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" /></Svg>
             </Pressable>
@@ -688,6 +692,7 @@ function Card({ result: r, unit, need, bottom, onNext, onAgain, near, onMore, on
       {onMore ? <Btn small label={`${EXTRA_S} MORE SECONDS`} color="#7C5CFF" onPress={onMore} style={s.wide} /> : null}
       <View style={s.links}>
         {r.won && <Pressable accessibilityRole="button" onPress={onAgain} hitSlop={8}><Text style={s.link}>Shake again</Text></Pressable>}
+        {r.won && <Pressable accessibilityRole="button" onPress={() => brag(`🐶💦 I soaked ${r.mess}% of the room in Soggy. Beat that.`)} hitSlop={8}><Text style={[s.link, { color: '#0085C7' }]}>Share</Text></Pressable>}
         <Pressable accessibilityRole="button" onPress={onSalon} hitSlop={8}><Text style={[s.link, { color: '#7C5CFF' }]}>Salon</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={onShop} hitSlop={8}><Text style={[s.link, { color: '#E0307A' }]}>Shop</Text></Pressable>
       </View>
@@ -728,7 +733,7 @@ const s = StyleSheet.create({
   big: { ...font, fontSize: 68, lineHeight: 74, color: '#FF4D5E' },
   small: { ...font, fontSize: 16, color: '#5A6588' },
   wide: { alignSelf: 'stretch', marginTop: 8 },
-  links: { flexDirection: 'row', gap: 28 },
+  links: { flexDirection: 'row', gap: 22 },
   doors: { flexDirection: 'row', gap: 8 },
   door: { flex: 1, paddingHorizontal: 8 },
   dot: { position: 'absolute', right: 0, top: -9, width: 25, height: 25, borderRadius: 13, borderWidth: 3, borderColor: INK, backgroundColor: '#FFC22E', alignItems: 'center', justifyContent: 'center' },
